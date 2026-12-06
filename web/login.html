@@ -34,7 +34,6 @@
   .msg{margin:0 0 4px;padding:9px 12px;border-radius:8px;font-size:12.5px;line-height:1.55}
   .msg:empty{display:none}
   .msg.err{background:rgba(248,81,73,.12);border:1px solid rgba(248,81,73,.42);color:#ffb4ae}
-  .tip{margin-top:18px;font-size:11.5px;color:#5d6675;line-height:1.7}
 </style>
 </head>
 <body>
@@ -56,11 +55,6 @@
     <input type="hidden" name="next" value="{{NEXT}}">
 
     <button type="submit">登录</button>
-
-    <div class="tip">
-      连续 5 次失败将封禁该 IP 30 天，局域网地址不受限制。<br>
-      忘记密码：在服务器上清空 config.json 的 security.login_user 后重启容器。
-    </div>
   </form>
 </body>
 </html>
