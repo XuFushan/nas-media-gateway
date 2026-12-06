@@ -312,7 +312,7 @@
       <a data-view="logs"><span>≡</span>日志</a>
       <a href="/manual.html" target="_blank"><span>?</span>使用说明</a>
     </nav>
-    <div class="side-foot">v2.0.0-alpha.31 · Go 静态编译<br>内存约 5 MB</div>
+    <div class="side-foot">v2.0.0-alpha.36 · Go 静态编译<br>内存约 5 MB</div>
   </aside>
 
   <main>
@@ -953,7 +953,6 @@ async function loadConfig(){
       name: x.name, url: x.url || '', enabled: !!x.enabled,
       set: !!x.set, masked: x.masked || ''
     }));
-    if (!embyList.length) embyList = [{name:'Server_1', url:'', enabled:true, set:false, masked:''}];
     renderEmby();
     $('genMode').value = c.gen_mode || 'daily';
     $('genWeekday').value = String(c.gen_weekday || 1);
