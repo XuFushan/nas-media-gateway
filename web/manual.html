@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>影视管理平台 · 使用说明书</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+  :root{
+    --bg:#0e1014; --panel:#161920; --panel2:#1d212a; --line:#272c37;
+    --fg:#e7eaf0; --dim:#8b94a7; --accent:#4f9cf9; --ok:#3fb950; --warn:#d29922; --err:#f85149;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:15px/1.85 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  .layout{display:flex;max-width:1180px;margin:0 auto;gap:36px;padding:0 24px}
+
+  /* 目录 */
+  .toc{width:238px;flex:none;position:sticky;top:0;height:100vh;overflow:auto;
+       padding:26px 0 40px;border-right:1px solid var(--line)}
+  .toc .t{font-size:11.5px;color:var(--dim);letter-spacing:.12em;text-transform:uppercase;
+          padding:0 10px 10px}
+  .toc a{display:block;padding:6px 12px;color:var(--dim);text-decoration:none;font-size:13.5px;
+         border-radius:7px;border-left:2px solid transparent;transition:.12s;line-height:1.5}
+  .toc a:hover{color:var(--fg);background:var(--panel)}
+  .toc a.on{color:var(--fg);background:var(--panel);border-left-color:var(--accent)}
+  .toc a.sub{padding-left:26px;font-size:12.8px}
+
+  main{flex:1;min-width:0;padding:34px 0 100px}
+  h1{font-size:26px;margin:0 0 6px;font-weight:700}
+  .subtitle{color:var(--dim);font-size:13.5px;margin-bottom:34px}
+  h2{font-size:19px;margin:46px 0 14px;padding-top:8px;font-weight:650;scroll-margin-top:20px}
+  h2:first-of-type{margin-top:0}
+  h3{font-size:15px;margin:26px 0 10px;color:#cfd6e4;font-weight:600;scroll-margin-top:20px}
+  h4{font-size:14px;margin:24px 0 8px;color:#dfe6f2;font-weight:600;scroll-margin-top:20px;
+     padding-left:10px;border-left:3px solid var(--accent)}
+  p{margin:10px 0}
+  ul,ol{margin:10px 0;padding-left:22px}
+  li{margin:5px 0}
+  code{background:#1b1f28;border:1px solid var(--line);border-radius:5px;padding:1px 6px;
+       font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;color:#a9c7f5}
+  pre{background:#0a0c10;border:1px solid var(--line);border-radius:10px;padding:14px 16px;
+      overflow:auto;font:12.5px/1.7 ui-monospace,Menlo,Consolas,monospace;color:#b9c2d0}
+  pre code{background:none;border:0;padding:0;color:inherit}
+  table{border-collapse:collapse;width:100%;margin:14px 0;font-size:13.5px}
+  th,td{border:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+  th{background:var(--panel);color:var(--dim);font-weight:600;font-size:12.5px}
+  tr:nth-child(even) td{background:#12151b}
+  .note{border-left:3px solid var(--accent);background:#121722;padding:12px 16px;border-radius:0 8px 8px 0;margin:16px 0}
+  .note.warn{border-left-color:var(--warn);background:#1d1a10}
+  .note.ok{border-left-color:var(--ok);background:#11201a}
+  .note b{display:block;margin-bottom:4px;font-size:13px}
+  .top{position:fixed;right:26px;bottom:26px;width:42px;height:42px;border-radius:50%;
+       background:var(--panel2);border:1px solid var(--line);color:var(--dim);font-size:16px;
+       display:flex;align-items:center;justify-content:center;text-decoration:none;transition:.15s}
+  .top:hover{border-color:var(--accent);color:#fff}
+  .kbd{display:inline-block;background:var(--panel2);border:1px solid var(--line);
+       border-bottom-width:2px;border-radius:5px;padding:0 7px;font-size:12px;color:#cfd6e4}
+
+  @media (max-width:860px){
+    .layout{flex-direction:column;gap:0}
+    .toc{width:100%;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line);
+         padding:16px 0}
+    .toc a{display:inline-block;margin:2px 3px}
+    .toc a.sub{display:none}
+    main{padding-top:26px}
+  }
+  @media print{
+    body{background:#fff;color:#111}
+    .toc,.top{display:none}
+    .layout{display:block;max-width:none;padding:0}
+    h2{page-break-after:avoid}
+    pre,table,.note{page-break-inside:avoid}
+    code{background:#f2f2f2;border-color:#ddd;color:#333}
+    pre{background:#f7f7f7;border-color:#ddd;color:#222}
+    th,td{border-color:#ccc}
+    tr:nth-child(even) td{background:#fafafa}
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+
+  <nav class="toc" id="toc">
+    <div class="t">目录</div>
+    <a href="#s1">1. 这是什么</a>
+    <a href="#s2">2. 快速开始</a>
+    <a href="#s3">3. 设备状态</a>
+    <a href="#s4">4. 功能页面</a>
+    <a href="#s41" class="sub">4.1 网盘凭据</a>
+    <a href="#s42" class="sub">4.2 生成 strm</a>
+    <a href="#s43" class="sub">4.3 Emby 服务器</a>
+    <a href="#s44" class="sub">4.4 播放反代</a>
+    <a href="#s45" class="sub">4.5 生成任务</a>
+    <a href="#s5">5. 日志</a>
+    <a href="#s6">6. 目录与文件</a>
+    <a href="#s7">7. 主机维护</a>
+    <a href="#s71" class="sub">7.1 合盖与屏幕</a>
+    <a href="#s72" class="sub">7.2 TTY 状态面板</a>
+    <a href="#s73" class="sub">7.3 看门狗</a>
+    <a href="#s74" class="sub">7.4 心跳日志</a>
+    <a href="#s75" class="sub">7.5 网络唤醒</a>
+    <a href="#s76" class="sub">7.6 BIOS 设置</a>
+    <a href="#s8">8. 常见问题</a>
+    <a href="#s9">9. 附录</a>
+  </nav>
+
+  <main>
+    <h1>影视管理平台 · 使用说明书</h1>
+    <div class="subtitle">版本 v2.0.0-alpha.24 &nbsp;·&nbsp; 适用地址 <code>http://192.168.5.10:9527</code></div>
+
+    <!-- ============ 1 ============ -->
+    <h2 id="s1">1. 这是什么</h2>
+    <p>一套跑在 NAS 上的影视库管理平台，目前包含两块能力：</p>
+    <ul>
+      <li><b>设备状态</b>——CPU、内存、磁盘、网络、电池、网口的实时状态。</li>
+      <li><b>影视管理</b>——把 115 网盘里的影视文件生成本地 <code>.strm</code> 索引，供 Emby / Jellyfin 扫描播放；播放时由网关带凭据取流并转发给播放器。</li>
+    </ul>
+    <p>整个程序是一个 Go 静态二进制，容器镜像约 10&nbsp;MB，常驻内存约 5&nbsp;MB。</p>
+
+    <!-- ============ 2 ============ -->
+    <h2 id="s2">2. 快速开始</h2>
+    <p>从零到能播放，四步：</p>
+    <ol>
+      <li><b>登录网盘</b>——「网盘凭据」页里扫码，用手机 115 App 扫页面上的二维码。</li>
+      <li><b>选网盘路径</b>——「生成 strm」页的「网盘路径」点「选择目录」，挑一个 115 上的影视文件夹。</li>
+      <li><b>生成 strm</b>——点「立即生成 strm」，等进度条跑完。</li>
+      <li><b>媒体服务器建库</b>——在 Emby 里把媒体库指向 <code>/mnt/strm</code> 下对应目录，等扫描完成。</li>
+    </ol>
+    <div class="note warn">
+      <b>播放还需要一条开放平台凭据</b>
+      扫码得到的网页 cookie 只能用来「列目录生成 strm」，播不了（115 CDN 会拒绝）。
+      要真正播放，必须在「网盘凭据」里新增一条客户端为「115 开放平台」的 Token 凭据。
+    </div>
+    <div class="note ok">
+      <b>第一次跑建议先小范围试</b>
+      先选一个只有几部片子的目录，确认能生成、能播放，再把网盘路径换成整个影视库，避免第一次就生成几万个文件。
+    </div>
+
+    <!-- ============ 3 ============ -->
+    <h2 id="s3">3. 设备状态</h2>
+    <p>左侧导航第一项，数据每 3 秒刷新一次。</p>
+    <table>
+      <tr><th>卡片</th><th>含义</th></tr>
+      <tr><td>CPU 使用率</td><td>宿主机整体 CPU 占用，下方是最近 2 分钟的曲线（每 2 秒一个采样点）</td></tr>
+      <tr><td>内存</td><td>已用 / 总量，进度条超过 75% 变黄、90% 变红；下方同时显示 swap 用量</td></tr>
+      <tr><td>网络</td><td>物理网卡的实时上下行速率，不含 loopback</td></tr>
+      <tr><td>运行时长</td><td>系统已开机的时长</td></tr>
+      <tr><td>存储</td><td><code>/</code> 和 <code>/data</code> 两个文件系统的用量条</td></tr>
+      <tr><td>电池</td><td>电量百分比、充电状态、当前功率/剩余容量/电压。接了电源会显示「已接电源」，低于 40% 变黄、20% 变红</td></tr>
+      <tr><td>网口</td><td>每块物理网卡的连接状态、协商速率、IPv4、MAC，以及累计收发字节。虚拟网卡（docker/veth/br-）自动排除</td></tr>
+    </table>
+    <p>右上角两个标签分别是<b>已运行时间</b>和<b>系统负载</b>（1/5/15 分钟平均值）。</p>
+
+    <!-- ============ 4 ============ -->
+    <h2 id="s4">4. 功能页面</h2>
+    <p>左侧导航分四页：<b>网盘凭据</b>、<b>生成 strm</b>、<b>Emby 服务器</b>、日志。前三页共用一个底部保存栏，改动任何字段后出现「有未保存的修改」提示。</p>
+    <div class="note">
+      <b>界面上的字段没有行内提示</b>
+      为了保持界面清爽，表单里不再显示灰色小字说明，每个字段的含义与注意事项统一在本章各小节里说明。
+    </div>
+
+    <h3 id="s41">4.1 网盘凭据</h3>
+    <p>凭据以<b>卡片列表</b>管理，可以同时保存多条 <code>Cookie_1</code>、<code>Cookie_2</code>…，每条标明类型和登录端。界面上<b>永远不会显示明文</b>，只显示「已配置 / 空」。</p>
+    <table>
+      <tr><th>字段</th><th>含义</th></tr>
+      <tr><td><b>网盘类型</b></td><td>当前只实现 115，其他网盘后续版本加入</td></tr>
+      <tr><td><b>生成时使用</b></td><td>生成 strm 时用哪条凭据列目录，通常选网页 cookie</td></tr>
+      <tr><td><b>播放凭据</b></td><td>只读状态。系统自动挑「115 开放平台」那条，不需要也不能手动选</td></tr>
+      <tr><td><b>名称</b></td><td>系统自动分配 <code>Cookie_N</code>，不可修改</td></tr>
+      <tr><td><b>接口</b></td><td><b>创建时决定，之后不可修改</b>。加凭据时用两个按钮区分：<br>「+ 添加 Cookie 凭据」→ 接口固定 115 网盘（Cookie），只能改客户端<br>「+ 添加开放平台令牌」→ 接口固定 115 开放平台（Token），只能填 Token</td></tr>
+      <tr><td><b>客户端</b></td><td>只在接口为「115 网盘」时出现。表示扫码登录时绑定成哪种设备，会把你同类型设备上已登录的会话踢下线</td></tr>
+      <tr><td><b>Cookie 值 / Token</b></td><td>掩码显示，留空保存表示不修改。<b>右侧小眼睛</b>可以临时查看明文（详见下方「查看明文」）</td></tr>
+    </table>
+    <div class="note">
+      <b>为什么不明文显示</b>
+      cookie 等价于账号密码。接口 <code>/api/config</code> 只返回 <code>set: true/false</code> 和一段掩码（如 <code>UID=80001607…****</code>），真实值只存在 NAS 上的配置文件里（权限 600，仅 root 可读）。想替换就重新扫码，或在「值」里粘贴新内容覆盖。
+    </div>
+    <h4>查看明文（小眼睛）</h4>
+    <p>每条凭据的值输入框右侧有一个 <b>👁</b> 按钮：</p>
+    <ul>
+      <li>点一下 → 向服务端要一次明文并显示，图标变成 🙈</li>
+      <li>再点一下 → 恢复掩码</li>
+      <li>明文只在<b>当前浏览器页面</b>里显示，不会写进日志，也不会出现在任何接口的返回里（除非主动点这一下）</li>
+    </ul>
+    <p>用来核对「这条到底是不是我想要的那个账号」。<b>Emby 服务器的 API Key</b> 同样是这个机制。</p>
+
+    <p><b>可选的客户端：</b></p>
+    <table>
+      <tr><th>客户端</th><th>说明</th><th>能否扫码</th></tr>
+      <tr><td>网页端</td><td>最通用，cookie 有效期长</td><td>✅</td></tr>
+      <tr><td>115ios端</td><td>模拟 iOS 客户端登录</td><td>✅</td></tr>
+      <tr><td>115生活安卓端</td><td>安卓 app 默认</td><td>✅</td></tr>
+      <tr><td>iPad端</td><td>iPad 客户端</td><td>✅</td></tr>
+      <tr><td>安卓电视端</td><td>TV 大屏版</td><td>✅</td></tr>
+      <tr><td>Windows / macOS / Linux 客户端</td><td>桌面客户端</td><td>✅</td></tr>
+      <tr><td>支付宝小程序</td><td>需要在支付宝小程序内扫码</td><td>⚠️</td></tr>
+      <tr><td>115 开放平台</td><td>access_token，<b>只有它能播放</b></td><td>❌ 需 AppID</td></tr>
+    </table>
+    <div class="note warn">
+      <b>开放平台没有公开扫码入口</b>
+      115 的 <code>qrcodeapi</code> 只对它注册过的 app 代号签发二维码，<code>/api/1.0/open/1.0/token</code> 返回 404。开放平台必须先申请 AppID，走 OAuth 授权页拿到令牌，再手动粘进来。
+    </div>
+
+    <h4>开放平台令牌怎么填（重要）</h4>
+    <p>请把 <b>refresh_token</b>（有效期约 1 年）填进「Token」框，<b>不要填 access_token</b>（只有 2 小时）。程序会自动用它换取 access_token 并缓存：</p>
+    <ul>
+      <li>首次播放时自动换取，日志显示「开放平台 access_token 已续期，有效期 120 分钟」</li>
+      <li>之后 2 小时内复用缓存，不会重复请求</li>
+      <li>快过期时自动再换一次，并写回配置文件——<b>永远不用手动更新</b></li>
+      <li>refresh_token 每次使用后会轮换，程序会把新的存回配置，不要拿旧值覆盖</li>
+    </ul>
+    <p>两种令牌长得很像（都是三段用点分隔），区分方法：直接播放一次，日志里出现「已续期」说明填对了；出现「续期失败，按静态 access_token 使用」说明填的是 access_token。</p>
+
+    <h4>直链与 UA 绑定</h4>
+    <p>115 的下载直链和<b>请求时的 User-Agent</b> 绑定：换了 UA 就会 <code>403 invalid signature</code>。程序已经处理：</p>
+    <table>
+      <tr><th>播放方式</th><th>怎么处理 UA</th></tr>
+      <tr><td>302 直连</td><td>把<b>播放器自己的 UA</b> 转发给 115 取链接，播放器再拿同一个 UA 去 CDN，才能通过签名校验</td></tr>
+    </table>
+    <div class="note">
+      <b>实测数据（2026-12-05）</b>
+      开放平台直链可以<b>不带 cookie 直接访问</b>；18 GB 的 4K 原盘同样能取到直链并正常拉流，没有网页接口的大小限制。
+      中转模式实测 2 MB / 0.6 秒（约 27 Mbps）。
+    </div>
+
+    <p><b>多条凭据的用途：</b>一个会员号用完后可以扫码换另一个号继续生成，生成前在「生成时使用」里切换即可，不用删旧配置。</p>
+
+    <h3 style="margin-top:26px">生成用网页 cookie，播放固定用开放平台</h3>
+    <p>两个角色由系统自动分工，界面上只有一个「生成时使用」下拉框：</p>
+    <table>
+      <tr><th>环节</th><th>用哪条凭据</th><th>怎么选</th></tr>
+      <tr><td><b>生成 strm（列目录）</b></td><td>网页版 / iOS / Android cookie</td><td>「生成时使用」下拉框<b>手动选</b></td></tr>
+      <tr><td><b>播放（取直链）</b></td><td><b>115 开放平台 Token</b></td><td><b>自动</b>：取列表里第一条 open 凭据，无需选择</td></tr>
+    </table>
+    <div class="note warn">
+      <b>只有开放平台凭据能播放</b>
+      115 的 CDN（<code>cdnfhnfile.115.com</code>）会校验浏览器会话 cookie，扫码拿到的 4 键 cookie 缺少 JS 签名项（如 <code>__puus</code>），
+      请求返回 <code>403 {"message":"no cookie value"}</code>。所以网页 cookie 只用于生成，播放必须走 <code>/open/ufile/downurl</code>。
+      没配开放平台凭据时，<code>/stream</code> 会直接返回一句明确提示，而不是让播放器干等。
+    </div>
+    <div class="note ok">
+      <b>换凭据 / 改凭据内容，不需要重新生成 strm</b>
+      strm 里只有 <code>pickcode</code>，凭据是<b>请求时由服务端按配置挑选</b>的，不写进文件。
+      凭据名称由系统自动分配（<code>Cookie_1</code>、<code>Cookie_2</code>…），<b>不可修改</b>——名称是配置里的唯一键，改了会让「生成时使用」的引用和已有配置对不上。换账号就新增一条。
+      只有改<b>对外地址</b>才需要重新生成 strm。
+    </div>
+    <div class="note">
+      <b>播放链路怎么走</b>
+      strm 里写的是 <code>/stream/&lt;pickcode&gt;</code>，不是 <code>/play/</code>。
+      <code>/stream</code> 由网关带凭据向 115 取流并转发（支持 Range），把 cookie/token 留在服务端，播放器不需要任何 115 凭据。
+    </div>
+
+    <p><b>两种填充方式：</b></p>
+    <table>
+      <tr><th>方式</th><th>怎么用</th><th>有效期</th></tr>
+      <tr><td><b>扫码登录</b></td><td>选好客户端 → 点「获取二维码」→ 手机 115 App 扫码确认</td><td>数月</td></tr>
+      <tr><td><b>手动粘贴</b></td><td>在「Cookie 值」里粘贴浏览器 F12 复制的完整 cookie</td><td>数月</td></tr>
+    </table>
+
+    <p><b>扫码步骤：</b></p>
+    <ol>
+      <li>「登录端（绑定设备）」下拉框选一个设备类型：
+        <ul>
+          <li><b>网页端</b> / <b>115ios端</b> / <b>115生活安卓端</b> / <b>iPad端</b> / <b>安卓电视端</b></li>
+          <li><b>Windows 客户端</b> / <b>macOS 客户端</b> / <b>Linux 客户端</b> / <b>支付宝小程序</b></li>
+          <li>这个选择决定 115 后台把你的设备识别成什么，也决定 cookie 的形态</li>
+        </ul>
+      </li>
+      <li>点「获取二维码」，右侧出现二维码图片（有效期 5 分钟）</li>
+      <li>用 115 手机 App 扫码，手机上点确认</li>
+      <li>状态会依次变成「等待扫码」→「已扫描，请确认」→「登录成功，已写入 Cookie_N」</li>
+    </ol>
+    <div class="note warn">
+      <b>会踢掉同类型设备的登录</b>
+      选择「iOS」登录后，你手机上已登录的 iOS 版 115 会被踢下线（网页版同理）。这是 115 的单设备限制，不是程序的问题。
+    </div>
+    <div class="note">
+      <b>扫码其实是三步，不是两步</b>
+      程序内部流程：<code>/token</code> 拿二维码 → 轮询 <code>/get/status/</code> 到 <code>status=2</code>（已确认）→ 再 <code>POST /app/1.0/{app}/1.0/login/qrcode/</code> 才真正签发 cookie 并绑定设备。
+      如果只做到第二步，会看到"登录成功但没有 cookie"，且设备被识别成网页版。
+    </div>
+    <div class="note">
+      <b>扫码成功后会自动保存</b>
+      不需要再点「保存配置」。cookie 会写入 <code>/data/app/gateway/config.json</code>，文件权限 600，仅 root 可读。
+    </div>
+    <div class="note warn">
+      <b>开放平台暂不支持扫码</b>
+      115 开放平台的扫码是 PKCE 设备码流程，必须绑定一个已注册 App 的 <code>client_id</code>，没有公开通用入口。走开放平台请手动粘贴 <code>access_token</code>。
+    </div>
+
+    <h3 id="s42">4.2 生成 strm</h3>
+    <table>
+      <tr><th>字段</th><th>说明</th></tr>
+      <tr><td><b>网盘路径</b></td><td>strm 的<b>生成起点</b>，形如 <code>/影视/电影</code>，网盘根目录显示为 <code>/</code>。点「选择目录」挑选，选中后只从这个目录往下扫。不选＝从整个网盘根目录开始。</td></tr>
+      <tr><td><b>本地保存路径</b></td><td><b>NAS 上的真实落盘位置</b>，默认 <code>/data/strm</code>。点「选择目录」可以在 <code>/data/strm</code> 下面挑子目录，也能<b>新建文件夹</b>。详见下方说明。</td></tr>
+      <tr><td><b>对外地址</b></td><td><b>写进每个 strm 的第一行</b>，是播放器将来要访问的网关地址。必须填<b>播放设备能连通</b>的地址。详见下方说明。</td></tr>
+      <tr><td><b>定时生成</b></td><td>四种模式：<b>每天</b>、<b>每周</b>、<b>每隔</b> N 小时、<b>关闭</b>（不自动生成）。详见下方说明。</td></tr>
+      <tr><td><b>实时监控</b></td><td>开启后改用「扫描间隔」高频轮询，网盘一有增删就同步到本地。详见下方说明。</td></tr>
+      <tr><td><b>扫描间隔</b></td><td>单位<b>秒</b>，最小 60，默认 300。实时监控开启时按这个周期扫描。</td></tr>
+      <tr><td><b>清理失效 strm</b></td><td>开启后，115 上已删除的文件对应的本地 strm 会被一并清掉，同时删除空目录。</td></tr>
+    </table>
+    <div class="note">
+      <b>目录结构 = 网盘结构</b>
+      程序按 115 上的目录层级原样生成，不做任何裁剪。想让本地结构更扁平，就在「网盘路径」里直接选到更深的目录作为起点。
+    </div>
+
+    <h4>实时监控 —— 网盘增删自动同步</h4>
+    <p>115 没有推送机制（webhook），所以「实时」的本质是<b>高频轮询比对</b>：程序每隔「扫描间隔」秒遍历一次网盘目录，和本地 strm 对比，然后：</p>
+    <table>
+      <tr><th>网盘侧变化</th><th>本地动作</th></tr>
+      <tr><td>新增视频文件</td><td>生成对应的新 strm</td></tr>
+      <tr><td>文件被删除</td><td>删掉对应 strm（需开启「清理失效 strm」）</td></tr>
+      <tr><td>文件重命名 / 移动</td><td>旧 strm 删除、新路径新建</td></tr>
+      <tr><td>无变化</td><td><b>什么都不做</b>，不写盘、不打扰 Emby</td></tr>
+    </table>
+    <ul>
+      <li><b>只有真的发生变化</b>才会写日志和通知 Emby 刷新，避免每一轮把 Emby 刷一遍</li>
+      <li>间隔最小 60 秒，默认 300 秒</li>
+      <li>网盘文件很多（上万）时，一次全量遍历会比较慢，建议把「网盘路径」收窄到具体分类</li>
+    </ul>
+
+    <p><b>为什么不能设得太短（115 风控）</b></p>
+    <p>一次扫描的请求数 ≈ <b>目录数量</b>（每个目录一次 <code>/files</code> 列表请求）。按目录数估算：</p>
+    <table>
+      <tr><th>目录数</th><th>60 秒间隔的请求量</th><th>建议间隔</th></tr>
+      <tr><td>&lt; 20</td><td>&lt; 1,200 次/小时</td><td>60–120 秒</td></tr>
+      <tr><td>20 – 100</td><td>1,200 – 6,000 次/小时</td><td>180–300 秒</td></tr>
+      <tr><td>100 – 500</td><td>6,000 – 30,000 次/小时</td><td>600 秒以上</td></tr>
+      <tr><td>&gt; 500</td><td>超过 30,000 次/小时</td><td>不建议开监控</td></tr>
+    </table>
+    <p>115 对匿名/网页接口有频率限制，超限时的典型表现是返回 <code>990001 登录超时</code>、<code>405</code> 或被临时限速。频繁触发可能影响账号正常使用。</p>
+    <div class="note warn">
+      <b>失败会自动退避</b>
+      连续扫描失败时，程序会把间隔按 2、4、8、16 倍逐级放慢（上限 16 倍），并在日志里提示「已自动放慢扫描频率」；恢复正常后自动回到设定间隔。另外每次间隔带 ±10% 随机抖动，避免固定周期特征。
+    </div>
+    <div class="note">
+      <b>请求本身也做了摊平</b>
+      扫描时每列完一个目录会固定停 <b>300 毫秒</b>再请求下一个（约 3.3 次/秒），把「一瞬间几百个请求」变成匀速。
+      这个数值参考了同类工具 OpenStrm 的默认限流（2 次/秒）。
+      代价是扫描总耗时变长（每 100 个目录多 30 秒），但被 WAF 判定为爬虫的概率明显降低。
+      注意这<b>不减少</b>请求总数，只是削峰。
+    </div>
+    <div class="note">
+      <b>定时生成 vs 实时监控 —— 两条独立通道</b>
+      两者语义完全不同，同一时刻只有一个生效：
+      <ul>
+        <li><b>定时生成</b>：每天固定时间点（如凌晨 3 点、中午 12 点）各跑一次。<b>时间点驱动</b>，适合「每天更新一次就够了」的影视库。</li>
+        <li><b>实时监控</b>：按秒级周期反复扫，发现增删立刻同步。<b>频率驱动</b>，适合「刚传完片想马上看到」。</li>
+      </ul>
+      开启实时监控后，定时生成被忽略；关闭后回到定时生成。
+    </div>
+    <div class="note">
+      <b>定时生成 与 实时监控 并行工作，不是二选一</b>
+      两条通道同时生效，谁先到点谁先跑：
+      <ul>
+        <li><b>实时监控</b>：每隔「扫描间隔」秒扫一次，<b>有变化才生成</b></li>
+        <li><b>定时生成</b>：到指定时间点<b>必跑一次全量生成</b>，相当于自动帮你点了一次「立即生成 strm」</li>
+      </ul>
+      <b>冲突处理</b>：两者时间重合时，<b>定时生成优先</b>执行；跑完后监控计时会重置，因此同一时刻不会重复生成两次。
+    </div>
+    <div class="note">
+      <b>定时生成的四种模式</b>
+      <table>
+        <tr><th>模式</th><th>怎么填</th><th>含义</th></tr>
+        <tr><td><b>每天</b></td><td>选「每天」，填时间 <code>03:00</code></td><td>每天该时刻跑一次</td></tr>
+        <tr><td><b>每周</b></td><td>选「每周」，选星期几 + 时间</td><td>从设定时刻起，每周同一时刻跑一次</td></tr>
+        <tr><td><b>每隔</b></td><td>选「每隔」，填 <code>3</code> 小时</td><td>距上一次跑完间隔 N 小时再跑，1–168 小时</td></tr>
+        <tr><td><b>关闭</b></td><td>选「关闭」</td><td>不自动生成，只能手动点「立即生成 strm」</td></tr>
+      </table>
+      时间为 24 小时制，容器时区是 <code>Asia/Shanghai</code>，不受宿主机影响。
+      保存后日志会打印一句，例如 <code>定时生成：每周一 03:00，下次 12-08 03:00（约 2880 分钟后）</code>，可据此确认配置生效。
+    </div>
+
+    <h4>本地保存路径 —— 可以选子目录，也可以新建</h4>
+    <p>点「选择目录」会打开一个<b>本地目录</b>浏览器（不是网盘目录），可以：</p>
+    <ul>
+      <li>进入 <code>/data/strm</code> 下的任意子文件夹</li>
+      <li>在「新文件夹名称」里输入名字，点「新建文件夹」当场创建</li>
+      <li>点「选中此目录」把当前目录设为保存位置</li>
+    </ul>
+    <p>选好后，界面显示的是<b>宿主机路径</b>（如 <code>/data/strm/电影</code>），程序内部使用的是容器内路径（<code>/strm/电影</code>），两者一一对应。</p>
+    <div class="note warn">
+      <b>只能选 /data/strm 下面</b>
+      容器只挂载了这一个目录，选到外面文件会写进容器层，容器重建就丢。所有更外层的路径都会被拒绝。
+    </div>
+    <div class="note">
+      <b>换路径后旧文件会被清掉</b>
+      如果开启了「清理失效 strm」，切换保存路径并重新生成后，新路径之外那些旧 strm 会被当作失效文件删除。
+    </div>
+
+    <h4>对外地址 —— 播放器要访问的网关地址</h4>
+    <p>每个 strm 文件里只有一行，格式固定：</p>
+    <pre><code>&lt;对外地址&gt;/&lt;入口&gt;/&lt;pickcode&gt;&lt;扩展名&gt;</code></pre>
+    <p>按当前配置（302 直连），实际写进去的就是：</p>
+    <pre><code>http://192.168.5.10:9527/play/evq8yl0fi8pkhzlqe.mp4</code></pre>
+    <p>播放时，Emby 读出这一行、把它交给客户端播放器，<b>由播放器去请求这个地址</b>。所以这个地址必须让播放设备能连通：</p>
+    <table>
+      <tr><th>场景</th><th>该填什么</th></tr>
+      <tr><td>电脑 / 手机 / 电视都在同一局域网</td><td><code>http://192.168.5.10:9527</code>（NAS 的局域网 IP）</td></tr>
+      <tr><td>外网观看，已有反向代理或公网映射</td><td>代理后的域名，如 <code>https://media.example.com</code></td></tr>
+      <tr><td><b>不要填</b></td><td><code>http://127.0.0.1:9527</code> —— 这只对 NAS 自己有效，手机和电视访问不到</td></tr>
+    </table>
+    <div class="note warn">
+      <b>改完必须重新生成 strm</b>
+      对外地址是<b>烧进文件内容</b>的，配置改了不会自动回写已有文件。
+    </div>
+
+            <h4>网页端（Emby Web）为什么不能直接播</h4>
+    <p>Emby 网页播放器用的是 <b>HLS 分段</b>：它先向 Emby 要 <code>master.m3u8</code>，再逐个拉
+    <code>.ts</code> 切片。<b>浏览器从头到尾只跟 Emby 说话，不会直接请求本程序的 <code>/play</code></b>，
+    所以 302 无法作用到浏览器——数据只能由 NAS 转发。</p>
+    <table>
+      <tr><th>客户端</th><th>播放路径</th><th>NAS 带宽</th></tr>
+      <tr><td>手机 / 电视 App</td><td>App → 本程序 <code>/play</code> → 302 → 115 CDN</td><td><b>0</b></td></tr>
+      <tr><td>Emby 网页（浏览器）</td><td>浏览器 → Emby → NAS 转发 → CDN</td><td><b>满载</b></td></tr>
+    </table>
+    <div class="note warn">
+      <b>因此网页端可能提示「当前没有兼容的流」</b>
+      这是<b>预期行为</b>，不是故障。本程序默认禁止转码（<code>allow_transcode=false</code>），
+      就是为了不让 NAS 承担网页端的 HLS 分段。请用 App 播放，可获原画质直连。
+    </div>
+<h4>播放方式：只走 302 直连</h4>
+    <p>本程序<b>不做 NAS 中转</b>。strm 里固定写 <code>/play/&lt;pickcode&gt;</code>，服务端只负责鉴权和返回 302，
+    媒体流量<b>完全不经 NAS</b>：</p>
+    <pre><code>播放器 → 本程序 /play → 302 → 115 CDN → 播放器</code></pre>
+    <p>这样做的原因：</p>
+    <ul>
+      <li>不占家宽上行，4K 原盘也能放</li>
+      <li>NAS 只处理几十字节的跳转，CPU 几乎不动</li>
+      <li>不需要为了转码或中转准备算力</li>
+    </ul>
+    <div class="note">
+      <b>以前有「NAS 中转」模式，已移除</b>
+      如果你的 IP 在国内且 CDN 直连不稳定，现在的做法是换播放器或换片源，而不是让 NAS 去中转。
+    </div>
+<h4>怎么用</h4>
+    <ol>
+      <li>在服务器卡片里确认「反代端口」有值（默认已填 18096），保存</li>
+      <li>Emby 客户端地址改成 <code>http://NAS的IP:18096</code>，重新登录一次</li>
+      <li>播放时看 NAS 网络：只有几 KB/s 就对了</li>
+    </ol>
+
+        <h3 id="s43">4.3 Emby 服务器</h3>
+    <p>填 Emby 地址和 API Key，点「刷新媒体库」让新生成的 strm 立即入库。
+    <b>API Key</b> 是后续播放日志能显示设备名的关键（它提供的是只读权限）。</p>
+    <p>配了多台服务器时，<b>反代只转发给第一台「已启用」的</b>，其余仅用于刷新媒体库。</p>
+
+    <h3 id="s44">4.4 播放反代</h3><h4>反代做两件事</h4>
+    <ul>
+      <li><b>播放请求 302</b>：<code>/Videos/{id}/stream</code>、<code>/Audio/{id}/stream</code>、<code>/Items/{id}/download</code> 等，查条目是不是 strm，是就直接跳转</li>
+      <li><b>页面注入</b>：往 Emby 的网页里插 <code>/localplayer.js</code>，详情页左下角出现「本地播放器」按钮组</li>
+      <li>其余请求（网页、封面、API）原样转发给 Emby</li>
+    </ul>
+
+    <div class="note warn">
+      <b>前提</b>
+      <ul>
+        <li>必须<b>通过反代端口访问 Emby</b>，直连 8096 不会有 302 也不会有本地播放器按钮</li>
+        <li>反代端口不能和主端口 <code>9527</code> 相同</li>
+        <li>「本地播放器」按钮只能播 <b>strm 条目</b>，本地文件会提示无法打开</li>
+      </ul>
+    </div>
+    <div class="note">
+      <b>实测（2026-12-05）</b>
+      反代 302 → 网关 <code>/play</code> 302 → <code>cdnfhnfile.115cdn.net</code>，CDN 返回 <code>206</code>；
+      播放期间 NAS 网卡 RX 0 KB/s、TX 1 KB/s，流量完全没经过服务器。
+    </div>
+    <h4>播放限流 —— 防止把 115 打爆</h4>
+    <p>115 的下载接口对请求密度很敏感。实测（第三方工具的经验数据）：<b>60 秒内超过 10 次取流请求</b>，
+    403 的概率会明显上升。所以播放侧加了两道闸：</p>
+    <table>
+      <tr><th>限制</th><th>默认值</th><th>说明</th></tr>
+      <tr><td>全局 QPS</td><td><code>3</code> 次/秒</td><td>所有播放请求合计每秒最多取几次直链</td></tr>
+      <tr><td>同文件并发</td><td><code>1</code></td><td>同一个片子同时只允许一个在取直链，避免播放器探测连接风暴</td></tr>
+      <tr><td>排队上限</td><td><code>3000</code> ms</td><td>超过 QPS 时排队等待，等不到就返回 503</td></tr>
+    </table>
+    <p>配置在 <code>config.json</code> 的 <code>play</code> 段，也可以从 <code>POST /api/config</code> 改：</p>
+    <pre><code>{
+  "play": {
+    "max_qps": 3,      // 每秒最多取几次直链；写成 -1 表示不限流
+    "queue_ms": 3000   // 排队等待上限
+  }
+}</code></pre>
+    <div class="note">
+      <b>什么时候需要调小</b>
+      家里同时看的人多、而且频繁拖动进度条时，可以调到 <code>1~2</code>；
+      如果是单人看片、又觉得起播慢，可以调到 <code>5</code>。
+      <b>不建议关掉</b>——限流是为了让 115 别把咱们当爬虫。
+    </div>
+
+    <h4>凭据失效时会明确告诉你</h4>
+    <p>开放平台的 refresh_token 如果被 115 判定失效（比如在别的客户端重新授权过、或者令牌过期太久），
+    程序会：</p>
+    <ol>
+      <li>在日志里记一条「开放平台凭据已失效，停止自动重试」</li>
+      <li>在 <code>config.json</code> 里把 <code>open.invalid</code> 置为 <code>true</code>，<b>不再反复请求 115</b></li>
+      <li>播放请求直接返回一句人话：<code>开放平台凭据已失效，请在「网盘凭据」里更新 refresh_token 后重试</code></li>
+    </ol>
+    <p>换上新令牌后标记会自动清除，不需要重启。</p>
+
+    <h4>永远放原画质 —— 默认禁止转码</h4>
+    <p>本程序的定位是「播放设备直连网盘放原画」，<b>不让 NAS 承担转码</b>。所以反代会改写
+    Emby 的 <code>PlaybackInfo</code> 响应：</p>
+    <table>
+      <tr><th>字段</th><th>改写成</th><th>作用</th></tr>
+      <tr><td><code>SupportsTranscoding</code></td><td><b>false</b></td><td>告诉客户端「服务端不转码」</td></tr>
+      <tr><td><code>SupportsDirectPlay</code></td><td>true</td><td>只能用直连播放</td></tr>
+      <tr><td><code>Path</code></td><td>本程序的 <code>/play/&lt;pickcode&gt;</code></td><td>客户端直接去 115 CDN 取流</td></tr>
+      <tr><td><code>TranscodingUrl</code></td><td><b>删除</b></td><td>防止客户端绕过标记去要转码流</td></tr>
+    </table>
+    <div class="note warn">
+      <b>代价</b>
+      如果某台设备解不了片源的编码（比如 4K HEVC 原盘），它会<b>直接播不了</b>，
+      而不是「降码率转码后能播」。这是刻意的取舍：宁可播不了，也不让 NAS 卡死。
+    </div>
+    <p>确实需要转码时，把配置改成 <code>"emby": { "allow_transcode": true }</code> 即可放行。</p>
+<h3 id="s45">4.5 生成任务</h3>
+    <p>在「生成 strm」页顶部。点「立即生成 strm」是异步任务，点了之后可以切到别的页面，任务继续跑。运行中按钮会禁用，下方出现进度条和当前阶段文字（读取目录 / 写入文件 / 清理）。</p>
+    <p>右侧的状态胶囊会显示：<span class="kbd">空闲</span> <span class="kbd">运行中</span> <span class="kbd">上次失败</span>。</p>
+    <p>「测试连接」会真的去列一次 115 的根目录，用来确认 cookie 还有效，不会改动任何文件。</p>
+
+    <!-- ============ 5 ============ -->
+    <h2 id="s5">5. 日志</h2>
+    <h3>日志格式：固定前缀 + ｜ 分隔</h3>
+    <p>每行都以 <code>[标签]</code> 开头，字段之间用全角竖线 <code>｜</code> 分隔，方便 grep 和解析：</p>
+    <pre><code>[PLAY] 开始播放 泰坦尼克号 (1997) - 2160p｜网易爆米花 Android 2.12.3｜25102RKBEC｜192.168.5.4
+[STOP] 停止播放 泰坦尼克号 (1997) - 2160p｜看到 49:39｜网易爆米花 Android 2.12.3｜25102RKBEC｜192.168.5.4
+[GEN]  生成完成｜新增 2｜更新 0｜清理 0
+[CFG]  配置变更 · 定时生成：每天 03:00 → 已关闭
+[AUTH] token 已续期｜有效期 120 分钟</code></pre>
+    <table>
+      <tr><th>标签</th><th>含义</th></tr>
+      <tr><td><code>[PLAY]</code></td><td>开始播放（点播瞬间记录）</td></tr>
+      <tr><td><code>[STOP]</code></td><td>停止播放 / 播放结束 / 播放中断</td></tr>
+      <tr><td><code>[GEN]</code></td><td>strm 生成、目录创建</td></tr>
+      <tr><td><code>[CFG]</code></td><td>配置保存与变更</td></tr>
+      <tr><td><code>[AUTH]</code></td><td>令牌续期、扫码登录</td></tr>
+      <tr><td><code>[SVC]</code></td><td>服务启动、反代启停</td></tr>
+      <tr><td><code>[ERR]</code></td><td>各类错误（取链失败、限流、写盘失败）</td></tr>
+      <tr><td><code>[CACHE]</code></td><td>同目录预取</td></tr>
+      <tr><td><code>[DBG]</code></td><td>诊断日志（默认关闭，需开开关）</td></tr>
+    </table>
+    <div class="note">
+      <b>为什么用全角竖线</b>
+      片名里常出现 <code>·</code>（如「泰坦尼克号 (1997) - 2160p」），用点号做分隔会切错字段；
+      <code>｜</code> 出现在片名里的概率极低。
+    </div>
+
+    <h3>诊断日志开关</h3>
+    <p>业务日志（<code>[PLAY]</code>/<code>[STOP]</code>/<code>[GEN]</code> 等）始终记录；
+    管道细节默认关闭，排查时按需打开：</p>
+    <table>
+      <tr><th>开关</th><th>记录什么</th><th>典型场景</th></tr>
+      <tr><td><code>log.requests</code></td><td>每一次「取流 / 反代 302」请求，带 CDN 节点和 Range</td><td>播放卡顿、怀疑地址没换</td></tr>
+      <tr><td><code>log.probe</code></td><td>Emby / ffmpeg 的服务端探测请求</td><td>怀疑被转码或反复探测</td></tr>
+      <tr><td><code>log.upstream</code></td><td>上游错误的完整响应体（默认只留 80 字）</td><td>115 拒绝、CDN 403</td></tr>
+    </table>
+    <p>配置写在 <code>config.json</code>：</p>
+    <pre><code>"log": { "requests": false, "probe": false, "upstream": false }</code></pre>
+
+    <p>内存里保留最近 500 条，页面展示最近 200 条。日志按<b>行</b>呈现，每行三列：</p>
+    <table>
+      <tr><th>列</th><th>内容</th></tr>
+      <tr><td><b>级别</b></td><td><span class="kbd">INFO</span> 灰 · <span class="kbd">WARN</span> 琥珀 · <span class="kbd">ERROR</span> 红。按消息里的关键词自动判定（失败/无效 → WARN，拒绝/超时/403 → ERROR）</td></tr>
+      <tr><td><b>时间</b></td><td>上行时分秒、下行月日，等宽字体</td></tr>
+      <tr><td><b>正文</b></td><td>具体消息，长文本自动折行</td></tr>
+    </table>
+    <p>列表<b>最新的在最上面</b>，从新到旧往下排。停在顶部时会自动跟随新日志；往下翻看历史时不会被拽回去。</p>
+
+    <h3>哪些操作会记日志</h3>
+    <p>日志只记<b>有实际影响</b>的动作，不做流水账。当前覆盖：</p>
+    <table>
+      <tr><th>分类</th><th>会记录</th><th>不记录</th></tr>
+      <tr>
+        <td><b>启动 / 配置</b></td>
+        <td>程序启动（带配置路径）、监听端口、配置保存（每次都记）、<b>每一项配置的具体变更</b>（见下）、反代启动/停止（参数变了才记）</td>
+        <td>单纯打开页面、切换页面、展开折叠、滚动</td>
+      </tr>
+      <tr>
+        <td><b>生成 strm</b></td>
+        <td>开始生成、生成完成（新增/更新/清理数量）、扫描失败与退避、定时生成排队与触发</td>
+        <td>单个文件的写入细节（几万个文件会刷屏）、目录遍历进度</td>
+      </tr>
+      <tr>
+        <td><b>同步策略</b></td>
+        <td>实时监控开启/关闭、<b>定时生成切换到「关闭」</b>、两者都关时的提示（10 分钟最多一条）</td>
+        <td>每一轮监控的空跑（没有变化就不记）</td>
+      </tr>
+      <tr>
+        <td><b>播放</b></td>
+        <td>开始播放、播放结束、播放中断（大流量）、播放失败、302 直连、反代 302、本地播放器请求</td>
+        <td>播放器探测的小请求、进度条拖动、Range 分段请求</td>
+      </tr>
+      <tr>
+        <td><b>凭据</b></td>
+        <td>扫码获取/登录成功、续期成功/失败、续期按静态令牌使用的兜底</td>
+        <td>掩码显示、切换下拉框</td>
+      </tr>
+      <tr>
+        <td><b>维护</b></td>
+        <td>导出日志（记一条，含操作者 IP）</td>
+        <td>查看日志本身</td>
+      </tr>
+    </table>
+
+    <h4>配置变更会逐条记下来</h4>
+    <p>以前只记一句「配置已保存」，看不出改了什么。现在每次保存都会对比旧值，把差异逐条写出来：</p>
+    <pre><code>配置变更 · 定时生成：每天 03:00 → 已关闭
+配置变更 · 实时监控：关 → 开
+配置变更 · 扫描间隔：300 → 600 秒
+配置变更 · 清理失效 strm：是 → 否
+配置变更 · 新增凭据 Cookie_3（网页端）
+配置变更 · 更新 Cookie_2 的 Cookie
+配置变更 · 局域网emby 地址：http://127.0.0.1:8096 → http://192.168.5.20:8096
+配置变更 · 局域网emby 的 API Key 已更新</code></pre>
+
+    <h3>导出日志</h3>
+    <p>日志页右上角有<b>「导出日志」</b>按钮。点开后会列出服务器上已有的日志文件（<b>按天分割</b>），选一天再点「下载」，浏览器就会把文件保存到<b>当前这台设备</b>。</p>
+    <table>
+      <tr><th>项</th><th>说明</th></tr>
+      <tr><td>存放位置</td><td><code>/app/logs/YYYY-MM-DD.log</code>（容器内），宿主机对应 <code>DATA_DIR/logs/</code></td></tr>
+      <tr><td>分割方式</td><td>按天自动新建文件，不删旧文件（占用很小，一天通常几十 KB）</td></tr>
+      <tr><td>文件名</td><td><code>影视管理平台-YYYY-MM-DD.log</code>（UTF-8 编码）</td></tr>
+      <tr><td>导出记录</td><td>每次导出都会在日志里留一条，含操作者 IP</td></tr>
+      <tr><td>内存日志</td><td>页面显示的是内存里的最近 200 条（最多缓存 500 条），<b>与磁盘文件互相独立</b></td></tr>
+    </table>
+    <div class="note">
+      <b>为什么页面只显示 200 条</b>
+      页面靠轮询刷新，条数太多会拖慢浏览器。要看完整历史请用「导出日志」下载当天的文件。
+    </div>
+    <h3>播放日志长什么样</h3>
+    <p>点播时会记录<b>谁在放什么</b>，文件名来自生成时建立的 <code>pickcode → 文件名</code> 对照表（存在 <code>/data/app/gateway/strm-index.json</code>）：</p>
+    <pre><code>开始播放 The.Mosquito.Bowl.2026.2160p...mkv（192.168.5.5 · Lavf/62.3.100）
+播放结束 The.Mosquito.Bowl.2026.2160p...mkv（共 1.0 MB）
+播放中断 xxx.mkv（已发 11827 B）: context canceled</code></pre>
+    <table>
+      <tr><th>日志</th><th>含义</th></tr>
+      <tr><td>开始播放</td><td>播放器拉流开始；括号里是<b>客户端 IP · User-Agent</b>。同一客户端对同一文件 <b>60 秒内只记一次</b>，拖动进度条和探测连接不会刷屏</td></tr>
+      <tr><td>播放结束</td><td>正常跑完，显示本次传输的字节数（≥ 1 MB 才记）</td></tr>
+      <tr><td>播放中断</td><td>客户端主动断开或网络异常；<b>已发 ≥ 2 MB 才记</b>，小请求的 <code>context canceled</code> 属播放器探测，已过滤</td></tr>
+      <tr><td>播放失败</td><td>CDN 拒绝了这次请求，后面跟 115 返回的原因</td></tr>
+      <tr><td>302 直连</td><td>302 模式下一次跳转，同样带文件名和客户端信息</td></tr>
+    </table>
+    <div class="note">
+      <b>文件名显示不出来怎么办</b>
+      说明这个 pickcode 还不在索引里——跑一次「立即生成 strm」就会写入。索引文件在配置目录，容器重建也不会丢。
+    </div>
+    <p>想看更久的历史用 SSH：</p>
+    <pre><code>docker logs --tail 200 nas-manager</code></pre>
+
+    <!-- ============ 6 ============ -->
+    <h2 id="s6">6. 目录与文件</h2>
+    <table>
+      <tr><th>内容</th><th>宿主路径</th><th>容器内路径</th></tr>
+      <tr><td>配置文件</td><td><code>/data/app/gateway/config.json</code></td><td><code>/app/config.json</code></td></tr>
+      <tr><td><b>生成的 strm</b></td><td><code>/data/strm/</code></td><td><code>/strm/</code></td></tr>
+      <tr><td>Emby 配置与元数据</td><td><code>/data/emby/</code></td><td><code>/config/</code></td></tr>
+      <tr><td>Docker 数据</td><td><code>/data/docker/</code></td><td>—</td></tr>
+      <tr><td>Clash 订阅与缓存</td><td><code>/data/clash/</code></td><td>—</td></tr>
+    </table>
+
+    <p><b>怎么直观看到 strm 生成了什么</b></p>
+    <pre><code># 看总数
+find /data/strm -name '*.strm' | wc -l
+
+# 看前 10 个的路径
+find /data/strm -name '*.strm' | head -10
+
+# 看某个 strm 的内容
+cat "$(find /data/strm -name '*.strm' | head -1)"</code></pre>
+
+    <div class="note">
+      <b>目录结构跟 115 一一对应</b>
+      115 上是 <code>/Media/电影/沙丘 (2021)/沙丘.mkv</code>，网盘路径选 <code>Media</code> 时，本地就是
+      <code>/data/strm/电影/沙丘 (2021)/沙丘.strm</code>，每个视频一个 strm，几 KB。
+    </div>
+
+    <!-- ============ 7 ============ -->
+        <h3>安全开关（默认全关）</h3>
+    <p>两个跟安全相关的开关，默认都关闭，需要时再打开：</p>
+    <table>
+      <tr><th>配置</th><th>作用</th><th>注意</th></tr>
+      <tr><td><code>"security": {"encrypt": true}</code></td><td>cookie / refresh_token / API Key 以 <code>enc:v1:</code> 加密存储</td><td>会生成 <code>secret.key</code>，<b>丢了它配置就读不出来</b></td></tr>
+      <tr><td><code>"auth": {"sign_strm": true}</code></td><td>strm 地址带 <code>?e=&amp;s=</code> 时效签名，无签名请求 403</td><td><b>开启后必须重新生成全部 strm</b>，签名 30 天有效</td></tr>
+    </table>
+    <div class="note warn">
+      <b>密钥文件要一起备份</b>
+      <code>secret.key</code> 和 <code>config.json</code> 放在同一目录。只备份配置不备份密钥，恢复后服务会起不来（日志会明确提示「找不到密钥文件」）。
+    </div>
+<h2 id="s7">7. 主机维护</h2>
+    <p>这一章讲的是<b>宿主机本身</b>的行为（屏幕、电源、看门狗、远程唤醒），跟容器里跑的业务无关。全部在 Debian 宿主机上配置，不需要重建镜像。</p>
+
+    <h3 id="s71">7.1 合盖之后：屏幕灭、系统继续跑</h3>
+    <p>笔记本当 NAS 时，合盖<b>不能休眠</b>（一睡 Emby 就断了），但又不想屏幕一直亮着。当前方案：</p>
+    <table>
+      <tr><th>行为</th><th>实现</th><th>说明</th></tr>
+      <tr><td>合盖 → 屏幕灭</td><td>写背光 <code>bl_power=4</code></td><td>只关背光电源，<b>不碰显示管线</b></td></tr>
+      <tr><td>开盖 → 屏幕亮</td><td>写背光 <code>bl_power=0</code></td><td>5 秒内响应</td></tr>
+      <tr><td>合盖不休眠</td><td><code>HandleLidSwitch=ignore</code><br><code>sleep.target</code> 等被 mask</td><td>三重保险</td></tr>
+    </table>
+    <p>后台服务（<code>lid-screen.service</code>）每 5 秒读一次 <code>/proc/acpi/button/lid/LID/state</code>：开盖立即亮，合盖要连续 3 次确认才灭（防 ACPI 抖动导致闪屏）。</p>
+    <div class="note warn">
+      <b>为什么不用 fbcon 黑屏（历史坑）</b>
+      早期版本用 <code>echo 4 &gt; /sys/class/graphics/fb0/blank</code> 关屏，并叠加内核参数 <code>consoleblank=60</code>。
+      两者都走 fbcon → <code>drm_fb_helper_blank()</code>，需要抢 <code>console_lock</code> 和 DRM modeset 锁，
+      在 i915 上有死锁风险。2026-12-06 凌晨出现过一次整机卡死（电源灯亮、屏幕全黑、网络断），
+      事后定位到日志正好停在关屏服务执行的那一刻。<b>现已全部改为只写背光</b>。
+    </div>
+    <p>手动控制（调试用）：</p>
+    <pre><code># 关屏
+echo 4 | sudo tee /sys/class/backlight/intel_backlight/bl_power
+# 亮屏
+echo 0 | sudo tee /sys/class/backlight/intel_backlight/bl_power
+# 调亮度（549 / 1515 是默认值）
+echo 1200 | sudo tee /sys/class/backlight/intel_backlight/brightness</code></pre>
+
+    <h3 id="s72">7.2 TTY 状态面板</h3>
+    <p>tty1 上常驻一个纯文本面板，开盖就能看到机器状态，不用登录、不用开浏览器。</p>
+    <pre><code>MEDIA MANAGER                                          debian
+2026-12-06  12:51:18      up 0 d 0 h 22 m      temp 48C
+----------------------------------------------------------
+CPU       2%  ##................  load 0.03  0.07  0.05
+MEM     0.7 / 15.5 GB  ..............  4%
+/       8.1G/73G       #............. 12%
+/data   4.1G/395G      ..............  2%
+NET     in 0 KB/s   out 0 KB/s   192.168.5.10
+----------------------------------------------------------
+BAT      61%  Not charging  AC on  limit 40-60%
+----------------------------------------------------------
+[ok] gateway :9527 up      [ok] proxy :18096 up
+[ok] containers 2          [ok] schedule daily 03:00
+last run: 2026-12-06 03:00
+----------------------------------------------------------
+Web UI   http://192.168.5.10:9527
+Login    Ctrl+Alt+F2     back to panel: Ctrl+Alt+F1</code></pre>
+    <table>
+      <tr><th>项</th><th>说明</th></tr>
+      <tr><td>刷新</td><td>每 3 秒重绘，CPU 占用约 0.6%</td></tr>
+      <tr><td>纵向内容</td><td>CPU / 内存 / 各磁盘 / 网络 / 电池 / 三个服务状态 / 定时任务</td></tr>
+      <tr><td>切换终端</td><td><code>Ctrl+Alt+F1</code> 回面板，<code>Ctrl+Alt+F2</code> 进登录终端</td></tr>
+      <tr><td>日志</td><td>不写 journal（<code>LogLevelMax=notice</code>）</td></tr>
+    </table>
+    <div class="note">
+      <b>为什么是英文</b>
+      控制台用的是 VGA 8x16 字体，<b>不含汉字字形</b>，中文会渲染成空白。
+      面板因此全部用短英文标签（gateway / proxy / containers / schedule）。
+    </div>
+    <p>关闭 / 恢复：</p>
+    <pre><code>sudo systemctl disable --now ttydash.service     # 关掉面板
+sudo systemctl enable --now getty@tty1           # 恢复 tty1 登录</code></pre>
+
+    <h3 id="s73">7.3 卡死自动重启（硬件看门狗）</h3>
+    <p>T480 有 iTCO 硬件看门狗，交给 systemd 托管：</p>
+    <pre><code>/etc/systemd/system.conf.d/watchdog.conf
+[Manager]
+RuntimeWatchdogSec=30s
+RebootWatchdogSec=2min</code></pre>
+    <p>内核或 systemd 一旦卡死超过 30 秒，<b>硬件直接重启</b>，不需要人去按电源键。</p>
+
+    <h3 id="s74">7.4 心跳日志</h3>
+    <p>每分钟往磁盘写一行，用来事后定位卡死时刻：</p>
+    <pre><code>/var/log/heartbeat.log
+2026-12-06 12:51:10 up=1320s load=0.03 0.07 0.05 cpu_temp=48C</code></pre>
+    <p>只保留最近 5000 行（约 3.5 天）。如果哪天又失联，<b>看最后一行的时间</b>就知道是哪一刻停的，再看 <code>journalctl -b -1</code> 对应时刻的上下文。</p>
+
+    <h3 id="s75">7.5 网络唤醒（WOL）</h3>
+    <p>关机或睡眠状态下，可以从局域网把机器叫起来。</p>
+    <table>
+      <tr><th>项</th><th>值</th></tr>
+      <tr><td>网卡</td><td><code>enp0s31f6</code></td></tr>
+      <tr><td>MAC</td><td><code>8C:16:45:47:7C:A7</code></td></tr>
+      <tr><td>唤醒方式</td><td>魔术包，UDP 7 和 9</td></tr>
+      <tr><td>Windows 脚本</td><td><code>wake-nas.ps1</code>（右键「使用 PowerShell 运行」）</td></tr>
+    </table>
+    <p>WOL 会在网络启动时被驱动重置，所以设了三道保险：</p>
+    <pre><code># 1. ifupdown 的 post-up 钩子（接口 up 之后立刻设置）
+/etc/network/interfaces
+    post-up /usr/sbin/ethtool -s enp0s31f6 wol g || true
+
+# 2. 开机服务（network-online 之后，延迟 3 秒）
+systemctl status wol-enable.service
+
+# 3. 兜底定时器（每 5 分钟确认一次）
+systemctl status wol-keep.timer</code></pre>
+    <p>验证：</p>
+    <pre><code>sudo ethtool enp0s31f6 | grep Wake-on    # 应显示 g</code></pre>
+
+    <h3 id="s76">7.6 BIOS 建议设置</h3>
+    <p>两项只能在 BIOS 里改（开机按 <b>F1</b>）：</p>
+    <table>
+      <tr><th>路径</th><th>设置项</th><th>值</th><th>作用</th></tr>
+      <tr><td>Config → Power</td><td>Power On with AC Attach</td><td>Enabled</td><td><b>来电自动开机</b>，停电恢复后不用人去按电源键</td></tr>
+      <tr><td>Config → Network</td><td>Wake On LAN</td><td>Enabled</td><td>允许 WOL 从关机状态唤醒</td></tr>
+    </table>
+    <h2 id="s8">8. 常见问题</h2>
+
+    <h3>扫码后一直「等待扫码」</h3>
+    <ul>
+      <li>确认手机 115 App 已登录同一账号</li>
+      <li>二维码 5 分钟过期，超时点「获取二维码」重来</li>
+      <li>「登录端」要和扫码用的客户端一致（网页版对应 115 网页/App 的通用扫码）</li>
+    </ul>
+
+    <h3>生成完成但 strm 数量是 0</h3>
+    <ul>
+      <li>网盘路径选错了——可能选到了没有视频的目录</li>
+      <li>115 目录里的文件后缀不在支持列表内（支持 mkv/mp4/ts/m2ts/avi/mov/wmv/flv/webm/rmvb/rm/iso/m4v/mpg/mpeg）</li>
+      <li>cookie 已失效，点「测试连接」会直接报错</li>
+    </ul>
+
+    <h3>Emby 里能看到片但点了播不了</h3>
+    <ul>
+      <li><b>最常见：还没配「115 开放平台」凭据</b>——「网盘凭据」页顶部的标签会显示「播放未就绪」，此时 <code>/stream</code> 直接返回 503 和一句提示</li>
+      <li>「对外地址」填的不是播放器能访问到的地址——用手机浏览器打开那个地址试试</li>
+      <li>看日志里有没有「取直链失败」，那是 115 那边的问题（token 失效或风控）</li>
+    </ul>
+
+    <h3>为什么别人的 115 开放平台能扫码登录</h3>
+    <p>因为<b>那些平台有自己的 AppID</b>，用的是开放平台的「设备码 + PKCE」授权流程，而不是我们用的 passport 扫码。</p>
+    <table>
+      <tr><th>步骤</th><th>接口</th><th>参数</th></tr>
+      <tr><td>1. 申请设备码</td><td><code>POST https://passportapi.115.com/open/authDeviceCode</code></td><td><code>client_id</code>（AppID）、<code>code_challenge</code>（PKCE S256）</td></tr>
+      <tr><td>2. 展示二维码</td><td>上面返回的 <code>qrcode</code> / <code>device_code</code></td><td>用户用 115 App 扫</td></tr>
+      <tr><td>3. 换令牌</td><td><code>POST /open/deviceCodeToToken</code></td><td><code>device_code</code>、<code>code_verifier</code></td></tr>
+      <tr><td>4. 拿到</td><td>—</td><td><code>access_token</code> + <code>refresh_token</code></td></tr>
+    </table>
+    <p><b>关键点：第 1 步必须要 AppID</b>。没有已注册的应用，这个接口直接拒绝。所以：</p>
+    <ul>
+      <li>Alist 等平台能扫码，是因为它们<b>自己申请了 AppID</b>（有些允许用户填自己的）</li>
+      <li>本程序没有 AppID，只能接收别人给的 refresh_token</li>
+      <li>如果拿得到 AppID（自己申请，或借用公开的），这个流程照样能实现</li>
+    </ul>
+    <div class="note warn">
+      <b>同一个 AppID 下的令牌会互相挤掉</b>
+      115 的规则是：一个账号在同一个应用最多同时保留两个有效 refresh_token，
+      第三次获取会把最早的那个作废。所以多个工具共用一个 AppID 时，会出现「这边刚配好，那边就失效」。
+      自己申请 AppID 可以完全避免这个问题。
+    </div>
+    <h3>为什么网页 cookie 不能用来播放</h3>
+    <p>两个独立的原因，任意一个都足以让播放失败：</p>
+    <ul>
+      <li><b>大小限制</b>：115 网页版下载接口对单文件有体积上限，实测 <b>18 GB 会被拒绝</b>（<code>msg_code 50028</code>，提示"请使用115电脑端下载"）</li>
+      <li><b>CDN 会话校验</b>：<code>cdnfhnfile.115.com</code> 要求浏览器会话 cookie，扫码拿到的 4 键 cookie 缺少 JS 签名项，返回 <code>403 no cookie value</code></li>
+    </ul>
+    <p>开放平台的 <code>/open/ufile/downurl</code> 两条都不受限制，所以播放固定走它。</p>
+
+    <h3>Emby 刮削不出封面和简介</h3>
+    <ul>
+      <li>Emby 容器的 <code>HTTPS_PROXY</code> 没生效——TMDB 在国内直连不通</li>
+      <li>在 NAS 上验证：<code>curl -x http://127.0.0.1:7890 -o /dev/null -w '%{http_code}' https://api.themoviedb.org/3/configuration</code>，返回 <code>401</code> 就说明通路正常（401 只是缺 API Key）</li>
+    </ul>
+
+    <h3>改了「对外地址」没生效</h3>
+    <p>这两个字段是<b>烧进 strm 文件</b>的，改完必须重新点一次「立即生成 strm」。</p>
+
+    <h3>怎么备份</h3>
+    <pre><code># 只需要备份配置和 Emby 元数据，strm 可以随时重新生成
+tar czf ~/nas-backup.tar.gz /data/app/gateway /data/emby</code></pre>
+
+    <!-- ============ 8 ============ -->
+    <h2 id="s9">9. 附录</h2>
+
+    <h3>端口</h3>
+    <table>
+      <tr><th>端口</th><th>服务</th></tr>
+      <tr><td>9527</td><td>影视管理平台 + strm 播放/转发网关</td></tr>
+      <tr><td>8096</td><td>Emby</td></tr>
+      <tr><td>7890</td><td>Clash（HTTP/SOCKS 混合代理）</td></tr>
+      <tr><td>22</td><td>SSH</td></tr>
+    </table>
+
+    <h3>常用命令</h3>
+    <p><b>容器相关</b></p>
+    <pre><code># 容器状态
+docker ps --filter name=nas-manager
+
+# 实时日志
+docker logs -f --tail 50 nas-manager
+
+# 重启
+docker restart nas-manager
+
+# 资源占用
+docker stats --no-stream nas-manager
+
+# 升级（重新构建后）
+cd /data/app &amp;&amp; docker compose up -d --force-recreate gateway</code></pre>
+
+    
+    <p><b>主机维护</b></p>
+    <pre><code># 屏幕面板
+systemctl status ttydash          # 面板状态
+systemctl restart ttydash         # 重画面板
+
+# 合盖关屏
+systemctl status lid-screen       # 守护进程
+journalctl -u lid-screen | grep -E "合盖|开盖"   # 切换记录
+
+# 看门狗
+systemctl show -p RuntimeWatchdogUSec           # 应显示 30s
+
+# 心跳（卡死定位）
+tail -5 /var/log/heartbeat.log
+
+# 网络唤醒
+sudo ethtool enp0s31f6 | grep Wake-on           # 应为 g
+sudo ethtool -s enp0s31f6 wol g                 # 手动开启
+
+# 上次开机是怎么结束的
+journalctl -b -1 --no-pager | tail -50</code></pre>
+<h3>接口速查</h3>
+    <table>
+      <tr><th>路径</th><th>作用</th></tr>
+      <tr><td><code>GET /health</code></td><td>健康检查，返回 <code>ok</code></td></tr>
+      
+      <tr><td><code>GET /play/&lt;pickcode&gt;</code></td><td><b>302 直连</b>：取开放平台直链后跳转，播放器直接去 CDN 取流</td></tr>
+      <tr><td><code>GET /api/sys</code></td><td>系统指标 JSON</td></tr>
+      <tr><td><code>GET /api/status</code></td><td>网关运行状态</td></tr>
+      <tr><td><code>GET/POST /api/config</code></td><td>读写配置</td></tr>
+      <tr><td><code>GET /api/browse?cid=</code></td><td>列出 115 子目录</td></tr>
+      <tr><td><code>POST /api/gen</code></td><td>触发 strm 生成</td></tr>
+      <tr><td><code>POST /api/probe</code></td><td>测试 115 连通性</td></tr>
+      <tr><td><code>POST /api/login/qr/start</code></td><td>获取扫码登录二维码</td></tr>
+      <tr><td><code>GET /api/login/qr/poll</code></td><td>轮询扫码状态</td></tr>
+      <tr><td><code>GET /api/logs</code></td><td>最近日志</td></tr>
+    </table>
+
+    <div class="note">
+      <b>文档与代码同源</b>
+      本说明书随程序一起打包在容器内，访问 <code>/manual.html</code> 即可打开，不依赖外网。
+    </div>
+  </main>
+</div>
+
+<a class="top" href="#" title="回到顶部">↑</a>
+
+<script>
+const links = [...document.querySelectorAll('.toc a')];
+const targets = links.map(a => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+
+function spy(){
+  const y = window.scrollY + 90;
+  let idx = 0;
+  targets.forEach((t, i) => { if (t.offsetTop <= y) idx = i; });
+  links.forEach(a => a.classList.remove('on'));
+  const active = links.find(a => a.getAttribute('href') === '#' + (targets[idx] && targets[idx].id));
+  if (active) active.classList.add('on');
+}
+window.addEventListener('scroll', spy, {passive:true});
+spy();
+</script>
+</body>
+</html>

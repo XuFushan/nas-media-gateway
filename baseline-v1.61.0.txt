@@ -1,0 +1,92 @@
+== baseline ==
+time: 2026-12-06T06:08:21Z
+base: http://127.0.0.1:9527
+proxy: http://127.0.0.1:18096
+
+== version ==
+v1.61.0 · Go 静态编译
+版本 v1.61.0
+
+== health ==
+ok
+== config (masked by server) ==
+active_cookie: "Cookie_2"
+cookies:
+  {"client": "web", "masked": "UID=80001607…****; CID=f5c1…****; SEID=a446…****; KID=be5f…****", "name": "Cookie_1", "set": true, "type": "115web"}
+  {"client": "web", "masked": "UID=80001607…****; CID=9bf7…****; SEID=c889…****; KID=be5f…****", "name": "Cookie_2", "set": true, "type": "115web"}
+  {"client": "open", "masked": "ue9q…****", "name": "Cookie_3", "set": true, "type": "115open"}
+emby:
+  {"enabled": true, "masked": "***", "name": "局域网emby", "set": true, "strm_prefix": "/mnt/strm", "url": "http://127.0.0.1:8096"}
+gen_at: "03:00"
+gen_hours: 3
+gen_mode: "off"
+gen_weekday: 1
+host_dir: "/data/strm"
+out_dir: "/strm"
+play_mode: "redirect"
+play_ready: true
+provider: "115"
+proxy_port: 18096
+prune: true
+public_base: "http://192.168.5.10:9527"
+root_cid: "3577274322781209614"
+root_name: "/测试strm"
+token_disabled: true
+watch_enabled: false
+watch_sec: 60
+
+== status ==
+active_cookie: "Cookie_2"
+has_cookie: true
+has_token: true
+host_dir: "/data/strm"
+interval: "已关闭"
+last_error: ""
+last_run: ""
+last_stat: {"changed": 0, "created": 0, "files": 0, "removed": 0}
+out_dir: "/strm"
+progress: ""
+public_base: "http://192.168.5.10:9527"
+root_cid: "3577274322781209614"
+root_name: "/测试strm"
+running: false
+strm_count: 1
+uptime: 2911
+version: "1.0.0"
+
+== strm sample ==
+pickcode: bfpmneugvocau8spy
+content: http://192.168.5.10:9527/play/bfpmneugvocau8spy.mkv
+
+== /play response headers ==
+Cache-Control: no-store
+Content-Length: 349
+Content-Type: text/html; charset=utf-8
+HTTP/1.1 302 Found
+Location: https://cdnfhnfile.115cdn.net/6b06bd2e15418bc990f9123c78507b7df3a0337c/The.Mosquito.Bowl.2026.2160p.NF.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX.mkv?<redacted>
+
+== /play status ==
+code=302
+
+== /stream response headers ==
+Accept-Ranges: bytes
+Content-Length: 1024
+Content-Range: bytes 0-1023/19388956460
+Content-Type: application/octet-stream
+Etag: "79DC10B22B31C38137AD065B8F2EA5B9-73"
+HTTP/1.1 206 Partial Content
+
+== proxy headers ==
+HTTP/1.1 302 Found
+
+== proxy injection ==
+localplayer_script_occurrences: 1
+
+== log sample (last 5, sanitized) ==
+开放平台 access_token 已续期，有效期 120 分钟
+302 直连 The.Mosquito.Bowl.2026.2160p.NF.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX.mkv（127.0.0.1 · curl/8.14.1）
+开始播放 The.Mosquito.Bowl.2026.2160p.NF.WEB-DL.DDP5.1.Atmos.DV.HDR.H.265-FLUX.mkv（127.0.0.1 · curl/8.14.1）
+配置已保存
+配置已保存
+
+== end ==

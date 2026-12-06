@@ -1,0 +1,641 @@
+package main
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// ---------------------------------------------------------------- 配置
+
+// ScheduleSpec 定时生成配置
+type ScheduleSpec struct {
+	// daily：每天 At；weekly：每周 Weekday 的 At；interval：每隔 EveryHours 小时
+	Mode       string   `json:"mode"`
+	At         string   `json:"at"`
+	Weekday    int      `json:"weekday"` // 1=周一 … 7=周日
+	EveryHours int      `json:"every_hours"`
+	Times      []string `json:"times,omitempty"` // 兼容旧的 times 数组
+}
+
+// EmbyServer 一台媒体服务器
+type EmbyServer struct {
+	Name    string `json:"name"`
+	URL     string `json:"url"`
+	APIKey  string `json:"api_key"`
+	Enabled bool   `json:"enabled"`
+	// StrmPrefix 是 Emby 那边看到的 strm 目录前缀，比如 /mnt/strm
+	StrmPrefix string `json:"strm_prefix"`
+}
+
+// CookieEntry 一条网盘凭据。Value 只存在于配置文件里，任何 API 都不会返回它。
+type CookieEntry struct {
+	Name   string `json:"name"`   // Cookie_1 / Cookie_2 …
+	Type   string `json:"type"`   // 115web | 115ios | 115android | 115open
+	Client string `json:"client"` // web | ios | android | open
+	Value  string `json:"value"`  // cookie 串，或开放平台 access_token
+}
+
+type Config struct {
+	// 网盘类型，目前只实现 115，后续可扩 123 / aliyun
+	Provider string `json:"provider"`
+
+	Cookies      []CookieEntry `json:"cookies"`
+	ActiveCookie string        `json:"active_cookie"` // 生成 strm 用（列目录）
+
+	Cloud115 struct {
+		Cookie      string `json:"cookie"`
+		AccessToken string `json:"access_token"`
+		WebBase     string `json:"web_base"`
+		OpenBase    string `json:"open_base"`
+	} `json:"cloud115"`
+	// 支持多台 Emby / 媒体服务器
+	Emby struct {
+		Servers []EmbyServer `json:"servers"`
+		// AllowTranscode 是否允许 Emby 转码。默认 false —— 本程序的定位就是
+		// 「播放设备直连网盘放原画质」，转码会把 CPU 压力全压在 NAS 上。
+		// 只有显式写 true 才放行转码。
+		AllowTranscode bool `json:"allow_transcode"`
+		// ForceDirect 兼容旧配置：为 true 时等价于禁止转码
+		ForceDirect bool `json:"force_direct_play"`
+		// 兼容旧配置
+		URL    string `json:"url,omitempty"`
+		APIKey string `json:"api_key,omitempty"`
+	} `json:"emby"`
+	// EmbyProxy 播放反代：客户端访问本端口，strm 类播放请求直接 302 到网关地址，
+	// 其余请求原样转发给 Emby。
+	EmbyProxy struct {
+		Enabled    bool   `json:"enabled"`
+		Port       int    `json:"port"`
+		EmbyURL    string `json:"emby_url"`
+		APIKey     string `json:"api_key"`     // 可选；没配就用客户端请求自带的 token
+		StrmPrefix string `json:"strm_prefix"` // Emby 侧看到的 strm 根目录，如 /mnt/strm
+	} `json:"emby_proxy"`
+	Strm struct {
+		RootCID    string `json:"root_cid"`
+		RootName   string `json:"root_name"` // 仅供界面展示
+		OutDir     string `json:"out_dir"`
+		HostDir    string `json:"host_dir"` // 仅供界面展示：容器内路径对应的宿主路径
+		PublicBase string `json:"public_base"`
+		Prune      bool   `json:"prune"`
+	} `json:"strm"`
+	HTTP struct {
+		Host string `json:"host"`
+		Port int    `json:"port"`
+	} `json:"http"`
+	Auth struct {
+		Token   string `json:"token"`
+		NoToken bool   `json:"token_disabled"` // true = strm 里不带 ?k=，也不校验
+		// SignStrm 播放地址签名：开启后 strm 带 ?e=&s=，服务端校验后才放行
+		SignStrm bool   `json:"sign_strm"`
+		SignKey  string `json:"sign_key"`
+	} `json:"auth"`
+	Schedule ScheduleSpec `json:"schedule"`
+	// 实时监控：115 没有 webhook，只能高频轮询比对
+	// 开放平台令牌缓存：凭据里存 refresh_token，运行时换 access_token
+	Open struct {
+		AccessToken string `json:"access_token"`
+		ExpireAt    int64  `json:"expire_at"`
+		// Invalid = refresh_token 已被 115 判定失效，停止自动重试，等用户换凭据
+		Invalid bool `json:"invalid"`
+	} `json:"open"`
+	Watch struct {
+		Enabled     bool `json:"enabled"`
+		IntervalSec int  `json:"interval_sec"`
+	} `json:"watch"`
+	// Play 播放侧限流：避免高并发把 115 的 downurl 打爆（实测密度过高会 403）
+	Play struct {
+		MaxQPS     int  `json:"max_qps"`     // 0=默认 3；负数=不限流
+		CacheSec   int  `json:"cache_sec"`   // 直链缓存秒数，0=默认 90；负数=不缓存
+		NoPrefetch bool `json:"no_prefetch"` // true=关闭播放后预取（默认开）
+		QueueMS    int  `json:"queue_ms"`    // 排队等待上限，0=默认 3000ms
+	} `json:"play"`
+	UI struct {
+		Password string `json:"password"`
+	} `json:"ui"`
+	// Security 配置加密：开启后 cookie / refresh_token / API Key 以 enc:v1: 前缀存储
+	Security struct {
+		Encrypt bool `json:"encrypt"`
+	} `json:"security"`
+
+	// Auth.SignStrm 播放地址签名（见 F12）
+	// Log 诊断日志开关（默认全关，只记业务事件）
+	Log struct {
+		Requests   bool `json:"requests"`    // 取流 / 反代 302 / 本地播放器请求
+		Probe      bool `json:"probe"`       // Emby、ffmpeg 等服务端探测请求
+		Upstream   bool `json:"upstream"`    // 上游错误的完整响应体
+		RetainDays int  `json:"retain_days"` // 日志保留天数，0 表示不清理
+	} `json:"log"`
+	// LogPlayReq 兼容旧配置，等价于 Log.Requests
+	LogPlayReq bool `json:"log_play_requests"`
+}
+
+func (c *Config) applyDefaults() {
+	if c.Provider == "" {
+		c.Provider = "115"
+	}
+	// 播放限流默认值：0 表示未配置，取 3 QPS / 排队 3 秒
+	if c.Play.MaxQPS == 0 {
+		c.Play.MaxQPS = 3
+	}
+	if c.Play.QueueMS <= 0 {
+		c.Play.QueueMS = 3000
+	}
+	if c.Play.CacheSec == 0 {
+		c.Play.CacheSec = 90
+	}
+	// 开启签名但没密钥时自动生成一把，省得用户手填
+	if c.Auth.SignStrm && c.Auth.SignKey == "" {
+		buf := make([]byte, 16)
+		if _, err := rand.Read(buf); err == nil {
+			c.Auth.SignKey = fmt.Sprintf("%x", buf)
+		}
+	}
+	if c.Log.RetainDays <= 0 {
+		c.Log.RetainDays = 30
+	}
+	// 旧开关 log_play_requests 等价于 log.requests
+	if c.LogPlayReq {
+		c.Log.Requests = true
+	}
+	// 老配置迁移：单 cookie → 凭据列表
+	if len(c.Cookies) == 0 && c.Cloud115.Cookie != "" {
+		c.Cookies = []CookieEntry{{
+			Name: "Cookie_1", Type: "115web", Client: "web", Value: c.Cloud115.Cookie,
+		}}
+		c.Cloud115.Cookie = ""
+	}
+	if len(c.Cookies) == 0 {
+		c.Cookies = []CookieEntry{{Name: "Cookie_1", Type: "115web", Client: "web"}}
+	}
+	for i := range c.Cookies {
+		if c.Cookies[i].Name == "" {
+			c.Cookies[i].Name = fmt.Sprintf("Cookie_%d", i+1)
+		}
+		if c.Cookies[i].Type == "" {
+			c.Cookies[i].Type = "115web"
+		}
+		if c.Cookies[i].Client == "" {
+			c.Cookies[i].Client = typeToClient(c.Cookies[i].Type)
+		}
+	}
+	if c.ActiveCookie == "" {
+		c.ActiveCookie = c.Cookies[0].Name
+	}
+	// 旧单服务器配置 → 服务器列表
+	if len(c.Emby.Servers) == 0 {
+		c.Emby.Servers = []EmbyServer{{
+			Name: "Server_1", URL: c.Emby.URL, APIKey: c.Emby.APIKey, Enabled: true,
+		}}
+		c.Emby.URL, c.Emby.APIKey = "", ""
+	}
+	for i := range c.Emby.Servers {
+		if c.Emby.Servers[i].Name == "" {
+			c.Emby.Servers[i].Name = fmt.Sprintf("Server_%d", i+1)
+		}
+		// 老版本可能把掩码 *** 当成真 Key 存了下来，这里直接清掉，
+		// 让「未配置」状态显式暴露出来，而不是带着一个假 Key 一直 401。
+		if k := strings.TrimSpace(c.Emby.Servers[i].APIKey); k != "" && isMaskValue(k) {
+			c.Emby.Servers[i].APIKey = ""
+		}
+	}
+	if c.HTTP.Host == "" {
+		c.HTTP.Host = "0.0.0.0"
+	}
+	if c.HTTP.Port == 0 {
+		c.HTTP.Port = 9527
+	}
+	// Emby 播放反代默认值
+	if c.EmbyProxy.Port == 0 {
+		c.EmbyProxy.Port = 18096
+	}
+	if c.EmbyProxy.EmbyURL == "" {
+		c.EmbyProxy.EmbyURL = "http://127.0.0.1:8096"
+	}
+	if c.EmbyProxy.StrmPrefix == "" {
+		c.EmbyProxy.StrmPrefix = "/mnt/strm"
+	}
+	// 反代端口是全局唯一的，所有服务器共用；stm 前缀按服务器各自配置
+	for i := range c.Emby.Servers {
+		if c.Emby.Servers[i].StrmPrefix == "" {
+			c.Emby.Servers[i].StrmPrefix = "/mnt/strm"
+		}
+	}
+	if c.Strm.RootCID == "" {
+		c.Strm.RootCID = "0"
+	}
+	if c.Strm.OutDir == "" {
+		c.Strm.OutDir = localRoot
+	}
+	c.Strm.OutDir = filepath.Clean(c.Strm.OutDir)
+	if c.Strm.OutDir != localRoot && !strings.HasPrefix(c.Strm.OutDir, localRoot+"/") {
+		c.Strm.OutDir = localRoot
+	}
+	if c.Strm.HostDir == "" {
+		c.Strm.HostDir = "/data/strm"
+	}
+	// 定时生成：三种模式 daily / weekly / interval
+	if s := &c.Schedule; true {
+		// 旧配置迁移：times 数组取第一个作为「每天 HH:MM」
+		if s.Mode == "" && len(s.Times) > 0 {
+			if h, m, ok := parseHM(s.Times[0]); ok {
+				s.Mode, s.At = "daily", fmt.Sprintf("%02d:%02d", h, m)
+			}
+		}
+		switch s.Mode {
+		case "off", "weekly", "interval", "daily":
+		default:
+			s.Mode = "daily"
+		}
+		if h, m, ok := parseHM(s.At); ok {
+			s.At = fmt.Sprintf("%02d:%02d", h, m)
+		} else {
+			s.At = "03:00"
+		}
+		if s.Weekday < 1 || s.Weekday > 7 {
+			s.Weekday = 1
+		}
+		if s.EveryHours < 1 {
+			s.EveryHours = 3
+		}
+		if s.EveryHours > 168 {
+			s.EveryHours = 168
+		}
+		s.Times = nil
+	}
+	if c.Watch.IntervalSec < 60 {
+		c.Watch.IntervalSec = 300
+	}
+}
+
+// parseHM 解析 "H:MM" / "HH:MM"
+func parseHM(s string) (int, int, bool) {
+	var h, m int
+	if _, err := fmt.Sscanf(strings.TrimSpace(s), "%d:%d", &h, &m); err != nil {
+		return 0, 0, false
+	}
+	if h < 0 || h > 23 || m < 0 || m > 59 {
+		return 0, 0, false
+	}
+	return h, m, true
+}
+
+// nextScheduledAt 返回下一次定时执行的时间点
+func nextScheduledAt(s ScheduleSpec) time.Time {
+	now := time.Now()
+	h, m, ok := parseHM(s.At)
+	if !ok {
+		h, m = 3, 0
+	}
+	switch s.Mode {
+	case "interval":
+		hrs := s.EveryHours
+		if hrs < 1 {
+			hrs = 3
+		}
+		return now.Add(time.Duration(hrs) * time.Hour)
+
+	case "weekly":
+		want := s.Weekday % 7 // 我们的 1=周一…7=周日；Go 里 0=周日
+		days := (want - int(now.Weekday()) + 7) % 7
+		target := time.Date(now.Year(), now.Month(), now.Day()+days, h, m, 0, 0, now.Location())
+		if !target.After(now) {
+			target = target.AddDate(0, 0, 7)
+		}
+		return target
+
+	default: // daily
+		target := time.Date(now.Year(), now.Month(), now.Day(), h, m, 0, 0, now.Location())
+		if !target.After(now) {
+			target = target.AddDate(0, 0, 1)
+		}
+		return target
+	}
+}
+
+// describeSchedule 给日志用的一句话描述
+func describeSchedule(s ScheduleSpec) string {
+	switch s.Mode {
+	case "off":
+		return "已关闭"
+	case "interval":
+		return fmt.Sprintf("每 %d 小时", s.EveryHours)
+	case "weekly":
+		names := []string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}
+		return fmt.Sprintf("每%s %s", names[s.Weekday%7], s.At)
+	default:
+		return fmt.Sprintf("每天 %s", s.At)
+	}
+}
+
+func loadConfig(path string) (*Config, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return nil, err
+		}
+		// 首次部署：没有配置文件就用默认值建一个，避免直接启动失败
+		var c Config
+		c.applyDefaults()
+		if derr := os.MkdirAll(filepath.Dir(path), 0o755); derr == nil {
+			_ = saveConfig(path, &c)
+		}
+		return &c, nil
+	}
+	var c Config
+	if err := json.Unmarshal(b, &c); err != nil {
+		return nil, err
+	}
+	if err := c.decryptInPlace(path); err != nil {
+		return nil, err
+	}
+	c.applyDefaults()
+	return &c, nil
+}
+
+func saveConfig(path string, c *Config) error {
+	out := c
+	if c.Security.Encrypt {
+		enc, err := c.encryptForSave(path)
+		if err != nil {
+			return err
+		}
+		out = enc
+	}
+	b, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func typeToClient(t string) string {
+	if t == "115open" {
+		return "open"
+	}
+	s := strings.TrimPrefix(t, "115")
+	if s == "" {
+		return "web"
+	}
+	return s
+}
+
+// clientLabel 客户端代号 -> 中文名（日志用）
+func clientLabel(c string) string {
+	switch c {
+	case "open":
+		return "开放平台 Token"
+	case "web", "":
+		return "网页端"
+	case "ios":
+		return "115ios端"
+	case "android":
+		return "115生活安卓端"
+	case "ipad":
+		return "iPad端"
+	case "tv":
+		return "安卓电视端"
+	case "windows":
+		return "Windows 客户端"
+	case "mac":
+		return "macOS 客户端"
+	case "linux":
+		return "Linux 客户端"
+	case "alipaymini":
+		return "支付宝小程序"
+	}
+	return c
+}
+
+// clientToType 由客户端反推类型（客户端是真正的取值来源）
+func clientToType(c string) string {
+	if c == "open" {
+		return "115open"
+	}
+	if c == "" {
+		return "115web"
+	}
+	return "115" + c
+}
+
+func (c *Config) cookieByName(name string) *CookieEntry {
+	for i := range c.Cookies {
+		if c.Cookies[i].Name == name {
+			return &c.Cookies[i]
+		}
+	}
+	return nil
+}
+
+// HasCredential 是否至少有一条已填写的凭据
+func (c *Config) HasCredential() bool {
+	for _, e := range c.Cookies {
+		if e.Value != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// HasOpenToken 是否有可用的开放平台 token
+func (c *Config) HasOpenToken() bool {
+	for _, e := range c.Cookies {
+		if e.Type == "115open" && e.Value != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// upsertCookie 写入/更新一条凭据并落盘（扫码登录成功后调用）
+func (a *App) upsertCookie(name, typ, client, value string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if e := a.cfg.cookieByName(name); e != nil {
+		e.Value, e.Type, e.Client = value, typ, client
+	} else {
+		a.cfg.Cookies = append(a.cfg.Cookies, CookieEntry{
+			Name: name, Type: typ, Client: client, Value: value,
+		})
+	}
+	if a.cfg.ActiveCookie == "" {
+		a.cfg.ActiveCookie = name
+	}
+	_ = saveConfig(a.cfgPath, a.cfg)
+}
+
+// ---------------------------------------------------------------- strm 生成
+
+// genCookieName 生成/列目录只能走网页 cookie：
+// 开放平台接口的 cid=0 返回的是全盘扁平文件列表（不含目录），没法做目录遍历，
+// 它只适合取播放直链。所以这里强制挑一条非 open 的凭据。
+func (c *Config) genCookieName() string {
+	if e := c.cookieByName(c.ActiveCookie); e != nil && e.Type != "115open" && e.Value != "" {
+		return e.Name
+	}
+	for _, e := range c.Cookies {
+		if e.Type != "115open" && e.Value != "" {
+			return e.Name
+		}
+	}
+	return c.ActiveCookie
+}
+
+// ---------------------------------------------------------------- 配置加密
+//
+// 只加密「敏感值」，文件仍是可读的 JSON：
+//   "value": "enc:v1:BASE64..."
+// 解密在 Load 时按前缀自动识别，明文老配置无需迁移，打开开关保存一次即可。
+
+const encPrefix = "enc:v1:"
+
+// secretKeyPath 密钥文件，和配置文件放一起
+func secretKeyPath(cfgPath string) string {
+	return filepath.Join(filepath.Dir(cfgPath), "secret.key")
+}
+
+// loadSecretKey 读取密钥；不存在时按需创建（32 字节）
+func loadSecretKey(cfgPath string, create bool) ([]byte, error) {
+	p := secretKeyPath(cfgPath)
+	b, err := os.ReadFile(p)
+	if err == nil {
+		if len(b) != 32 {
+			return nil, fmt.Errorf("密钥文件长度异常（%d 字节），应为 32", len(b))
+		}
+		return b, nil
+	}
+	if !os.IsNotExist(err) {
+		return nil, err
+	}
+	if !create {
+		return nil, fmt.Errorf("配置已加密，但找不到密钥文件 %s", p)
+	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(p, key, 0o600); err != nil {
+		return nil, err
+	}
+	return key, nil
+}
+
+func encryptValue(key []byte, plain string) (string, error) {
+	if plain == "" || strings.HasPrefix(plain, encPrefix) {
+		return plain, nil
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return "", err
+	}
+	out := gcm.Seal(nonce, nonce, []byte(plain), nil)
+	return encPrefix + base64.StdEncoding.EncodeToString(out), nil
+}
+
+func decryptValue(key []byte, stored string) (string, error) {
+	if !strings.HasPrefix(stored, encPrefix) {
+		return stored, nil
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(stored, encPrefix))
+	if err != nil {
+		return "", err
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	if len(raw) < gcm.NonceSize() {
+		return "", fmt.Errorf("密文长度异常")
+	}
+	plain, err := gcm.Open(nil, raw[:gcm.NonceSize()], raw[gcm.NonceSize():], nil)
+	if err != nil {
+		return "", err
+	}
+	return string(plain), nil
+}
+
+// sensitiveRefs 返回所有需要加密的字段指针
+func (c *Config) sensitiveRefs() []*string {
+	out := []*string{
+		&c.Cloud115.Cookie,
+		&c.Cloud115.AccessToken,
+		&c.Emby.APIKey,
+		&c.EmbyProxy.APIKey,
+		&c.Auth.Token,
+	}
+	for i := range c.Cookies {
+		out = append(out, &c.Cookies[i].Value)
+	}
+	for i := range c.Emby.Servers {
+		out = append(out, &c.Emby.Servers[i].APIKey)
+	}
+	return out
+}
+
+// encryptForSave 在副本上加密，避免污染内存里的明文
+func (c *Config) encryptForSave(cfgPath string) (*Config, error) {
+	key, err := loadSecretKey(cfgPath, true)
+	if err != nil {
+		return nil, err
+	}
+	cp := *c
+	cp.Cookies = append([]CookieEntry(nil), c.Cookies...)
+	cp.Emby.Servers = append([]EmbyServer(nil), c.Emby.Servers...)
+	for _, p := range cp.sensitiveRefs() {
+		v, err := encryptValue(key, *p)
+		if err != nil {
+			return nil, err
+		}
+		*p = v
+	}
+	return &cp, nil
+}
+
+// decryptInPlace 读取后解密（无 enc: 前缀的保持原样）
+func (c *Config) decryptInPlace(cfgPath string) error {
+	need := false
+	for _, p := range c.sensitiveRefs() {
+		if strings.HasPrefix(*p, encPrefix) {
+			need = true
+			break
+		}
+	}
+	if !need {
+		return nil
+	}
+	key, err := loadSecretKey(cfgPath, false)
+	if err != nil {
+		return err
+	}
+	for _, p := range c.sensitiveRefs() {
+		v, err := decryptValue(key, *p)
+		if err != nil {
+			return fmt.Errorf("解密配置失败（密钥不匹配？）：%w", err)
+		}
+		*p = v
+	}
+	return nil
+}

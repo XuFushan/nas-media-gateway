@@ -1,0 +1,33 @@
+# 影视管理平台 · 飞牛 fnOS 专用 compose
+#
+# 飞牛的存储池路径固定是 /vol1/1000/…（1000 是首个用户的 UID），
+# 下面的路径按飞牛默认结构写好，按需改成你自己的。
+#
+# 用法（SSH 里执行）：
+#   cd /vol1/1000/docker/nasmanager      # 把整个「影视管理平台」文件夹放这里
+#   docker compose -f deploy/fnos-compose.yml up -d --build
+#
+# 也可以在飞牛「Docker → Compose → 新增」里直接粘贴本文件内容，
+# 但需要先把镜像 build 出来（见 deploy/README.md 第 2 步）。
+
+name: nasmanager
+
+services:
+  gateway:
+    # 先用 deploy/fnos-compose.build.yml 或命令行构建出这个镜像
+    image: nasmanager:1.54.0
+    container_name: nas-manager
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      TZ: Asia/Shanghai
+      NO_PROXY: "*"
+    volumes:
+      # 配置目录
+      - /vol1/1000/docker/nasmanager/data:/app
+      # strm 输出目录（Emby 媒体库指向这里）
+      - /vol1/1000/media/strm:/strm
+      # 只读挂载宿主根，用于设备状态（磁盘/CPU/网卡）
+      - /:/host:ro
+    mem_limit: 128m
+    pids_limit: 64

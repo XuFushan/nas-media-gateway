@@ -1,0 +1,26 @@
+# 编译产物
+gateway
+gateway.exe
+*.exe
+/dist/
+/_pkg/
+/_p4/
+/_restore/
+/_p2/
+_p2/
+
+# 运行时数据（绝不入库）
+config.json
+device-cache.json
+strm-index.json
+strm-index.json.tmp
+secret.key
+logs/
+zoneinfo/
+ca-certificates.crt
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+.DS_Store

@@ -1,0 +1,27 @@
+# 影视管理平台 · 部署（公开镜像，免登录）
+#
+# 镜像仓库：ghcr.io/xufushan/nas-media-gateway
+# 用法：docker compose -f ghcr-compose.yml up -d
+
+services:
+  gateway:
+    image: ghcr.io/xufushan/nas-media-gateway:latest
+    container_name: nas-manager
+    restart: unless-stopped
+    # 用 host 网络：反代端口 18096 需要直连宿主机上的 Emby（127.0.0.1:8096）
+    network_mode: host
+    environment:
+      - TZ=Asia/Shanghai
+      # 可选：覆盖监听端口（默认 9527）
+      # - PORT=9527
+    volumes:
+      # 配置与日志（config.json / secret.key / logs 都在这里）
+      - ./data:/app/data
+      # strm 落盘目录：容器内路径要与界面里的「本地保存路径」一致
+      - ./strm:/data/strm
+    healthcheck:
+      test: ["CMD", "/app/gateway", "-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

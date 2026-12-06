@@ -1,0 +1,822 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ---------------------------------------------------------------- Emby 播放反代
+//
+// 每台服务器可以在卡片上单独配一个反代端口。反代做两件事：
+//   1. 播放类请求（/Videos/{id}/stream 等）→ 查条目是不是 strm，是就 302
+//   2. 其余请求 → 原样转发给 Emby
+// 同时往 Emby 的网页里注入 localplayer.js，给详情页加「本地播放器」按钮。
+
+// embyItemID 从 Emby 的播放路径里取出 item id
+func embyItemID(p string) string {
+	p = strings.ToLower(strings.TrimPrefix(p, "/emby"))
+	seg := make([]string, 0, 6)
+	for _, s := range strings.Split(p, "/") {
+		if s != "" {
+			seg = append(seg, s)
+		}
+	}
+	if len(seg) < 3 {
+		return ""
+	}
+	switch seg[0] {
+	case "videos", "audio":
+		if seg[2] == "stream" || strings.HasPrefix(seg[2], "stream.") || seg[2] == "original" {
+			return seg[1]
+		}
+	case "items":
+		if seg[2] == "download" || seg[2] == "file" {
+			return seg[1]
+		}
+	}
+	return ""
+}
+
+// requestToken 从客户端请求里取出 Emby 令牌
+func requestToken(r *http.Request) string {
+	if v := r.URL.Query().Get("api_key"); v != "" {
+		return v
+	}
+	if v := r.Header.Get("X-Emby-Token"); v != "" {
+		return v
+	}
+	return r.Header.Get("X-MediaBrowser-Token")
+}
+
+// itemPath 查某个媒体条目在 Emby 里的文件路径（带 5 分钟缓存）
+func (a *App) itemPath(srv EmbyServer, token, id string) string {
+	cacheKey := srv.URL + "|" + id
+	a.proxyMu.Lock()
+	if it, ok := a.proxyCache[cacheKey]; ok && time.Now().Before(it.until) {
+		a.proxyMu.Unlock()
+		return it.path
+	}
+	a.proxyMu.Unlock()
+
+	if token == "" {
+		token = srv.APIKey
+	}
+	if token == "" {
+		return ""
+	}
+
+	base := strings.TrimSuffix(srv.URL, "/")
+	// Emby 4.x 没有 /Items/{id} 这个路由（那是 Jellyfin 的），要用 Ids 查询
+	u := fmt.Sprintf("%s/Items?Ids=%s&Fields=Path&api_key=%s",
+		base, url.QueryEscape(id), url.QueryEscape(token))
+	req, _ := http.NewRequest("GET", u, nil)
+	hc := &http.Client{Timeout: 8 * time.Second}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	var out struct {
+		Items []struct {
+			Path string `json:"Path"`
+		} `json:"Items"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out) != nil ||
+		len(out.Items) == 0 || out.Items[0].Path == "" {
+		return ""
+	}
+	found := out.Items[0].Path
+	a.proxyMu.Lock()
+	if a.proxyCache == nil {
+		a.proxyCache = map[string]proxyItem{}
+	}
+	a.proxyCache[cacheKey] = proxyItem{path: found, until: time.Now().Add(5 * time.Minute)}
+	a.proxyMu.Unlock()
+	return found
+}
+
+// strmLocalPath 把 Emby 里的 strm 路径换算成容器内可读的本地路径
+func (a *App) strmLocalPath(cfg *Config, srv EmbyServer, p string) string {
+	prefix := strings.TrimSuffix(srv.StrmPrefix, "/")
+	rel := strings.TrimPrefix(strings.TrimPrefix(p, prefix), "/")
+	if rel == "" {
+		return ""
+	}
+	return filepath.Join(cfg.Strm.OutDir, filepath.FromSlash(rel))
+}
+
+// proxyHandler 反代入口：播放请求尝试 302，其余原样转发给 Emby
+func (a *App) proxyHandler(cfg *Config, srv EmbyServer) http.Handler {
+	target, err := url.Parse(srv.URL)
+	if err != nil || target.Host == "" {
+		target, _ = url.Parse("http://127.0.0.1:8096")
+	}
+	rp := httputil.NewSingleHostReverseProxy(target)
+	rp.FlushInterval = -1
+	orig := rp.Director
+	rp.Director = func(r *http.Request) {
+		orig(r)
+		r.Host = target.Host
+		r.Header.Set("Accept-Encoding", "identity") // 不压缩，才能注入脚本
+	}
+	// 往 Emby 的网页里注入本地播放器脚本
+	rp.ModifyResponse = func(resp *http.Response) error {
+		if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
+			return nil
+		}
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+		if err != nil {
+			return nil
+		}
+		resp.Body.Close()
+		s := string(body)
+		const tag = `<script src="/localplayer.js" defer></script>`
+		if !strings.Contains(s, "/localplayer.js") {
+			if i := strings.LastIndex(strings.ToLower(s), "</body>"); i >= 0 {
+				s = s[:i] + tag + s[i:]
+			} else {
+				s += tag
+			}
+		}
+		resp.Body = io.NopCloser(strings.NewReader(s))
+		resp.ContentLength = int64(len(s))
+		resp.Header.Set("Content-Length", strconv.Itoa(len(s)))
+		resp.Header.Del("Content-Encoding")
+		return nil
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/localplayer.js":
+			b, _ := webFS.ReadFile("web/localplayer.js")
+			w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Write(b)
+			return
+		case "/media/resolve":
+			a.handleMediaResolve(w, r, cfg, srv)
+			return
+		}
+		if id := embyItemID(r.URL.Path); id != "" {
+			if a.serveStrm302(w, r, cfg, srv, id) {
+				return
+			}
+		}
+		if cfg.Log.Requests {
+			a.logf("[DBG] REQ %s %s｜%s", r.Method, r.URL.Path, clientIP(r))
+		}
+		// 顺手记住这个客户端是谁（登录请求通常带设备头，会话请求不一定带）
+		a.rememberDevice(r)
+		// Emby 会话事件：客户端开始/停止播放时会打这几个接口，
+		// 这是 302 模式下唯一能知道「播放结束」的信号。
+		// 注意真实路径带 /emby 前缀：/emby/Sessions/Playing[/Stopped]
+		if r.Method == http.MethodPost {
+			p := strings.ToLower(r.URL.Path)
+			if strings.HasSuffix(p, "/sessions/playing") ||
+				strings.HasSuffix(p, "/sessions/playing/stopped") {
+				a.observeSessionEvent(r, srv)
+			}
+		}
+		// F8：强制 DirectPlay（默认关闭）。Emby 对远程源可能启用 HLS 转码，
+		// 一旦转码 302 就失效了，所以把 PlaybackInfo 的转码能力关掉。
+		if !cfg.Emby.AllowTranscode && r.Method == http.MethodPost &&
+			strings.HasSuffix(strings.ToLower(r.URL.Path), "/playbackinfo") {
+			if a.forceDirectPlaybackInfo(w, r, cfg, srv, target) {
+				return
+			}
+		}
+		rp.ServeHTTP(w, r)
+	})
+}
+
+// applyEmbyProxy 反代端口全局唯一，转发给第一台「已启用」的服务器。
+// 端口固定为 cfg.EmbyProxy.Port（默认 18096），不随服务器数量变化。
+func (a *App) applyEmbyProxy() {
+	cfg := a.snapshot()
+
+	var srv EmbyServer
+	found := false
+	for _, s := range cfg.Emby.Servers {
+		if s.Enabled && s.URL != "" {
+			srv, found = s, true
+			break
+		}
+	}
+
+	// 参数没变就不重启监听，避免每次保存配置都刷一条「反代已启动」日志
+	key := ""
+	if found {
+		key = fmt.Sprintf("%s|%s|%s|%d", srv.Name, srv.URL, srv.StrmPrefix, cfg.EmbyProxy.Port)
+	}
+	a.proxyMu.Lock()
+	sameKey := key != "" && key == a.proxyKey && len(a.proxySrvs) > 0
+	a.proxyMu.Unlock()
+	if sameKey {
+		return
+	}
+	a.proxyMu.Lock()
+	a.proxyKey = key
+	a.proxyMu.Unlock()
+
+	a.proxyMu.Lock()
+	old := a.proxySrvs
+	a.proxySrvs = map[string]*http.Server{}
+	a.proxyMu.Unlock()
+
+	for _, s := range old {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = s.Shutdown(ctx)
+		cancel()
+	}
+
+	if !found {
+		return
+	}
+	if cfg.EmbyProxy.Port == cfg.HTTP.Port {
+		a.logf("[ERR] 反代端口不能和主端口相同（%d），已跳过", cfg.EmbyProxy.Port)
+		return
+	}
+	httpSrv := &http.Server{
+		Addr:              fmt.Sprintf("%s:%d", cfg.HTTP.Host, cfg.EmbyProxy.Port),
+		Handler:           a.proxyHandler(cfg, srv),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	a.proxyMu.Lock()
+	a.proxySrvs[srv.Name] = httpSrv
+	a.proxyMu.Unlock()
+
+	go func(s EmbyServer, srv *http.Server) {
+		a.logf("[SVC] 播放反代已启动 ::%d → %s（strm 前缀 %s）",
+			cfg.EmbyProxy.Port, s.URL, s.StrmPrefix)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			a.logf("[SVC] 播放反代停止 %v", err)
+		}
+	}(srv, httpSrv)
+}
+
+// ---------------------------------------------------------------- 应用状态
+
+type proxyItem struct {
+	path  string
+	until time.Time
+}
+
+func (a *App) refreshEmby(cfg *Config) {
+	ok := 0
+	for _, s := range cfg.Emby.Servers {
+		if !s.Enabled {
+			continue
+		}
+		base := strings.TrimRight(strings.TrimSpace(s.URL), "/")
+		if base == "" || s.APIKey == "" {
+			continue
+		}
+		req, _ := http.NewRequest("POST", base+"/emby/Library/Refresh", nil)
+		req.Header.Set("X-Emby-Token", s.APIKey)
+		resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+		if err != nil {
+			a.logf("[ERR] Emby 刷新失败 %s｜%v", s.Name, err)
+			continue
+		}
+		resp.Body.Close()
+		ok++
+	}
+	if ok > 0 {
+		a.logf("[SVC] 已触发 %d 台 Emby 刷新媒体库", ok)
+	}
+}
+
+var rePlaybackInfo = regexp.MustCompile(`(?i)^(?:/emby)?/Items/([0-9A-Za-z]+)/PlaybackInfo$`)
+
+// forceDirectPlaybackInfo 代理 PlaybackInfo 并把「允许转码」改掉。
+// 返回 false 表示这道门没处理，调用方继续走普通反代。
+func (a *App) forceDirectPlaybackInfo(w http.ResponseWriter, r *http.Request, cfg *Config, srv EmbyServer, target *url.URL) bool {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		return false
+	}
+	u := *target
+	u.Path = strings.TrimRight(target.Path, "/") + r.URL.Path
+	u.RawQuery = r.URL.RawQuery
+
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, u.String(), strings.NewReader(string(body)))
+	if err != nil {
+		return false
+	}
+	for k, vs := range r.Header {
+		for _, v := range vs {
+			req.Header.Add(k, v)
+		}
+	}
+	req.Header.Set("Accept-Encoding", "identity")
+
+	client := &http.Client{Timeout: 20 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		a.logf("[ERR] PlaybackInfo 代理失败｜%v", err)
+		return false
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+
+	var doc map[string]any
+	if json.Unmarshal(raw, &doc) != nil {
+		return false
+	}
+	itemID := embyItemID(r.URL.Path)
+	if itemID == "" {
+		if m := rePlaybackInfo.FindStringSubmatch(r.URL.Path); m != nil {
+			itemID = m[1]
+		}
+	}
+	strmURL := ""
+	if itemID != "" {
+		if p := a.itemPath(srv, requestToken(r), itemID); p != "" && strings.HasSuffix(strings.ToLower(p), ".strm") {
+			if local := a.strmLocalPath(cfg, srv, p); local != "" {
+				if b, err := os.ReadFile(local); err == nil {
+					strmURL = strings.TrimSpace(string(b))
+				}
+			}
+		}
+	}
+	changed := 0
+	switch ms := doc["MediaSources"].(type) {
+	case []any:
+		for _, one := range ms {
+			m, ok := one.(map[string]any)
+			if !ok {
+				continue
+			}
+			m["SupportsTranscoding"] = false
+			m["SupportsDirectStream"] = true
+			m["SupportsDirectPlay"] = true
+			// 把服务端给的转码地址也清掉，防止客户端绕过标记去要转码流
+			delete(m, "TranscodingUrl")
+			delete(m, "TranscodingSubProtocol")
+			delete(m, "TranscodingContainer")
+			if strmURL != "" {
+				m["Path"] = strmURL
+			}
+			changed++
+		}
+	}
+	if changed == 0 {
+		return false // 不是媒体条目，保持原样
+	}
+
+	out, err := json.Marshal(doc)
+	if err != nil {
+		return false
+	}
+	name := a.nameByItemID(srv, requestToken(r), itemID)
+	if name == "" {
+		name = itemID
+	}
+	// 点播瞬间就记「开始播放」：会话事件要等客户端缓冲完才上报，
+	// 4K 原盘动辄 10 秒以上，用户会觉得日志「反应慢」。
+	if a.markPlayStart(itemID, clientIP(r), 12*time.Second) {
+		desc := a.lookupDeviceBy(strings.TrimSpace(requestToken(r)), clientIP(r))
+		if desc == "" {
+			desc = a.deviceFromEmby(srv, itemID, clientIP(r))
+			if desc != "" {
+				a.rememberItemDevice(itemID, desc)
+				a.rememberIPDevice(clientIP(r), desc)
+				a.rememberTokenDevice(requestToken(r), desc)
+			}
+		}
+		if desc == "" {
+			desc = clientDesc(r)
+		} else {
+			desc = desc + " · " + clientIP(r)
+		}
+		a.logf("[PLAY] 开始播放 %s｜%s", name, desc)
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Length", strconv.Itoa(len(out)))
+	w.WriteHeader(resp.StatusCode)
+	_, _ = w.Write(out)
+	return true
+}
+
+// observeSessionEvent 读一下 Emby 的播放会话请求（开始 / 停止），
+// 记一条人类可读的日志，然后把 body 原样放回去继续转发。
+// 解析失败、字段缺失都不影响转发。
+func (a *App) observeSessionEvent(r *http.Request, srv EmbyServer) {
+	if r.Body == nil {
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	if err != nil || len(body) == 0 {
+		return
+	}
+
+	var in struct {
+		ItemId        string `json:"ItemId"`
+		PositionTicks int64  `json:"PositionTicks"`
+		PlaySessionId string `json:"PlaySessionId"`
+		DeviceName    string `json:"DeviceName"`
+	}
+	if json.Unmarshal(body, &in) != nil || in.ItemId == "" {
+		return
+	}
+
+	name := a.nameByItemID(srv, requestToken(r), in.ItemId)
+	if name == "" {
+		name = in.ItemId
+	}
+
+	hasDev := strings.TrimSpace(r.Header.Get("X-Emby-Client")) != "" ||
+		strings.TrimSpace(r.Header.Get("X-Emby-Device-Name")) != "" ||
+		strings.TrimSpace(in.DeviceName) != ""
+	desc := embyClientDesc(r, in.DeviceName)
+	tokForLookup := strings.TrimSpace(requestToken(r))
+	ipForLookup := clientIP(r)
+	if !hasDev {
+		// 客户端没带设备头：先用内存缓存，再问 Emby 自己
+		if d := a.lookupDevice(r); d != "" {
+			desc = d + " · " + clientIP(r)
+		} else if d := a.deviceFromEmby(srv, in.ItemId, clientIP(r)); d != "" {
+			a.rememberItemDevice(in.ItemId, d)
+			a.rememberIPDevice(clientIP(r), d)        // 按 IP 记
+			a.rememberTokenDevice(requestToken(r), d) // 按 token 记
+			desc = d + " · " + clientIP(r)
+		}
+	} else {
+		a.rememberItemDevice(in.ItemId, strings.TrimSuffix(desc, " · "+clientIP(r)))
+	}
+	if d := a.itemDevice(in.ItemId); d != "" && !strings.Contains(desc, d) {
+		desc = d + " · " + clientIP(r)
+	}
+	lowPath := strings.ToLower(r.URL.Path)
+	switch {
+	case strings.HasSuffix(lowPath, "/stopped"):
+		a.logf("[STOP] 停止播放 %s｜看到 %s｜%s", name, formatTicks(in.PositionTicks), desc)
+	case strings.HasSuffix(lowPath, "/playing"):
+		// PlaybackInfo 已经记过「开始播放」的话，这里只补设备信息，不再重复记一行
+		if a.playStartRecent(in.ItemId, clientIP(r), 20*time.Second) {
+			return
+		}
+		if a.shouldLogPlay("sess", in.ItemId, clientIP(r), 30*time.Minute) {
+			// 开播那一刻 Emby 可能还没把「正在播什么」写进会话，
+			// 稍等 1.2 秒再补一次设备查询，查到了就用更完整的描述。
+			go func(name, itemID, tok, ip, fallback string) {
+				time.Sleep(1200 * time.Millisecond)
+				d := a.lookupDeviceBy(tok, ip)
+				if d == "" {
+					d = a.deviceFromEmby(srv, itemID, ip)
+				}
+				if d != "" {
+					a.rememberItemDevice(itemID, d)
+					a.rememberIPDevice(ip, d)
+					a.rememberTokenDevice(tok, d)
+					a.logf("[PLAY] 开始播放 %s｜%s｜%s", name, d, ip)
+					return
+				}
+				a.logf("[PLAY] 开始播放 %s｜%s", name, fallback)
+			}(name, in.ItemId, tokForLookup, ipForLookup, desc)
+		}
+	}
+}
+
+// nameByItemID 用 Emby 条目 id 反查可读名字（strm 文件名去掉扩展名）。
+func (a *App) nameByItemID(srv EmbyServer, token, id string) string {
+	p := a.itemPath(srv, token, id)
+	if p == "" {
+		return ""
+	}
+	base := filepath.Base(p)
+	if strings.HasSuffix(strings.ToLower(base), ".strm") {
+		base = strings.TrimSuffix(base, filepath.Ext(base))
+	}
+	return base
+}
+
+// formatTicks 把 Emby 的 ticks（100ns）变成 mm:ss / h:mm:ss。
+func formatTicks(t int64) string {
+	if t <= 0 {
+		return "0:00"
+	}
+	sec := t / 10000000
+	h, m, s := sec/3600, (sec%3600)/60, sec%60
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
+	}
+	return fmt.Sprintf("%d:%02d", m, s)
+}
+
+// embyClientDesc 拼出「客户端 · 设备 · IP」这种可读描述。
+// Emby 客户端会带这几个头：X-Emby-Client / X-Emby-Client-Version / X-Emby-Device-Name，
+// 有的客户端还会在请求体里塞 DeviceName，都没有就退回 User-Agent。
+func embyClientDesc(r *http.Request, bodyDevice string) string {
+	client := strings.TrimSpace(r.Header.Get("X-Emby-Client"))
+	if client == "" {
+		client = strings.TrimSpace(r.Header.Get("X-Emby-Client-Name"))
+	}
+	ver := strings.TrimSpace(r.Header.Get("X-Emby-Client-Version"))
+	dev := strings.TrimSpace(r.Header.Get("X-Emby-Device-Name"))
+	if dev == "" {
+		dev = strings.TrimSpace(bodyDevice)
+	}
+
+	var parts []string
+	if client != "" {
+		s := client
+		if ver != "" {
+			s += " " + ver
+		}
+		parts = append(parts, s)
+	} else if ua := strings.TrimSpace(r.UserAgent()); ua != "" {
+		parts = append(parts, ua)
+	}
+	if dev != "" {
+		parts = append(parts, dev)
+	}
+	if ip := clientIP(r); ip != "" {
+		parts = append(parts, ip)
+	}
+	return strings.Join(parts, "｜")
+}
+
+// deviceID 设备缓存键：优先用 Emby token，其次用客户端 IP
+func deviceID(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	if tok := strings.TrimSpace(requestToken(r)); tok != "" {
+		return "tok:" + tok
+	}
+	return "ip:" + clientIP(r)
+}
+
+// rememberDevice 从任意反代请求里抽取设备信息并缓存。
+// 只缓存「客户端 + 版本 + 设备名」，不含任何凭据。
+func (a *App) rememberDevice(r *http.Request) {
+	client := strings.TrimSpace(r.Header.Get("X-Emby-Client"))
+	dev := strings.TrimSpace(r.Header.Get("X-Emby-Device-Name"))
+	if client == "" && dev == "" {
+		return
+	}
+	ver := strings.TrimSpace(r.Header.Get("X-Emby-Client-Version"))
+	desc := client
+	if desc != "" && ver != "" {
+		desc += " " + ver
+	}
+	if dev != "" {
+		if desc != "" {
+			desc += " · " + dev
+		} else {
+			desc = dev
+		}
+	}
+	id := deviceID(r)
+	if id == "" || desc == "" {
+		return
+	}
+	a.devMu.Lock()
+	if a.devByID == nil {
+		a.devByID = map[string]string{}
+	}
+	if len(a.devByID) > 500 {
+		a.devByID = map[string]string{}
+	}
+	a.devByID[id] = desc
+	a.devMu.Unlock()
+}
+
+func (a *App) lookupDevice(r *http.Request) string {
+	a.devMu.Lock()
+	defer a.devMu.Unlock()
+	// 先按 token 找，再按 IP 找：会话请求通常带 token，
+	// 但设备信息可能是从「登录请求」按 IP 学到的，两个键都要试。
+	if tok := strings.TrimSpace(requestToken(r)); tok != "" {
+		if d := a.devByID["tok:"+tok]; d != "" {
+			return d
+		}
+	}
+	if ip := clientIP(r); ip != "" {
+		if d := a.devByID["ip:"+ip]; d != "" {
+			return d
+		}
+	}
+	return ""
+}
+
+type devEntry struct {
+	desc string
+	at   time.Time
+}
+
+func (a *App) rememberItemDevice(itemID, desc string) {
+	if itemID == "" || desc == "" {
+		return
+	}
+	a.devMu.Lock()
+	if a.devByItem == nil {
+		a.devByItem = map[string]devEntry{}
+	}
+	if len(a.devByItem) > 500 {
+		a.devByItem = map[string]devEntry{}
+	}
+	a.devByItem[itemID] = devEntry{desc: desc, at: time.Now()}
+	a.devMu.Unlock()
+}
+
+func (a *App) itemDevice(itemID string) string {
+	a.devMu.Lock()
+	defer a.devMu.Unlock()
+	e, ok := a.devByItem[itemID]
+	if !ok || time.Since(e.at) > 30*time.Minute {
+		return ""
+	}
+	return e.desc
+}
+
+// deviceFromEmby 问 Emby 自己：现在是谁在播这个条目。
+// 客户端不一定在请求头里带设备名，但 Emby 的会话里一定有。
+func (a *App) deviceFromEmby(srv EmbyServer, itemID, ip string) string {
+	if srv.APIKey == "" {
+		return ""
+	}
+	u := strings.TrimSuffix(strings.TrimSpace(srv.URL), "/") + "/Sessions?api_key=" + url.QueryEscape(srv.APIKey)
+	req, err := http.NewRequest("GET", u, nil)
+	if err != nil {
+		return ""
+	}
+	resp, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	var list []struct {
+		DeviceName         string
+		Client             string
+		ApplicationVersion string
+		RemoteEndPoint     string
+		NowPlayingItem     *struct{ Id string }
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&list) != nil {
+		return ""
+	}
+
+	make := func(s struct {
+		DeviceName         string
+		Client             string
+		ApplicationVersion string
+		RemoteEndPoint     string
+		NowPlayingItem     *struct{ Id string }
+	}) string {
+		desc := strings.TrimSpace(s.Client)
+		if desc != "" && s.ApplicationVersion != "" {
+			desc += " " + s.ApplicationVersion
+		}
+		if dev := strings.TrimSpace(s.DeviceName); dev != "" {
+			if desc != "" {
+				desc += " · " + dev
+			} else {
+				desc = dev
+			}
+		}
+		return desc
+	}
+
+	// 优先：会话里正在播的正是这个条目
+	for _, s := range list {
+		if s.NowPlayingItem != nil && s.NowPlayingItem.Id == itemID {
+			if d := make(s); d != "" {
+				return d
+			}
+		}
+	}
+	// 兜底：按来源 IP 认（会话刚建立还没写 NowPlayingItem 时用）
+	if ip != "" {
+		for _, s := range list {
+			if strings.TrimSpace(s.RemoteEndPoint) == ip {
+				if d := make(s); d != "" {
+					return d
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// rememberIPDevice 按来源 IP 记住设备，开头那次会话还没写全时也能立刻认出来
+func (a *App) rememberIPDevice(ip, desc string) {
+	if ip == "" || desc == "" {
+		return
+	}
+	a.devMu.Lock()
+	if a.devByID == nil {
+		a.devByID = map[string]string{}
+	}
+	a.devByID["ip:"+ip] = desc
+	a.devMu.Unlock()
+	a.saveDevices()
+}
+
+// rememberTokenDevice 按 token 记住设备，下次同一客户端直接命中
+func (a *App) rememberTokenDevice(tok, desc string) {
+	if tok == "" || desc == "" {
+		return
+	}
+	a.devMu.Lock()
+	if a.devByID == nil {
+		a.devByID = map[string]string{}
+	}
+	a.devByID["tok:"+tok] = desc
+	a.devMu.Unlock()
+	a.saveDevices()
+}
+
+// lookupDeviceBy 按 token / IP 查设备缓存（给异步补全用）
+func (a *App) lookupDeviceBy(tok, ip string) string {
+	a.devMu.Lock()
+	defer a.devMu.Unlock()
+	if tok != "" {
+		if d := a.devByID["tok:"+tok]; d != "" {
+			return d
+		}
+	}
+	if ip != "" {
+		if d := a.devByID["ip:"+ip]; d != "" {
+			return d
+		}
+	}
+	return ""
+}
+
+// markPlayStart 记录一次开播；短时间内重复调用返回 false（避免连点重复记）
+func (a *App) markPlayStart(itemID, ip string, win time.Duration) bool {
+	key := itemID + "|" + ip
+	now := time.Now()
+	a.startMu.Lock()
+	defer a.startMu.Unlock()
+	if a.startSeen == nil {
+		a.startSeen = map[string]time.Time{}
+	}
+	if t, ok := a.startSeen[key]; ok && now.Sub(t) < win {
+		return false
+	}
+	if len(a.startSeen) > 500 {
+		a.startSeen = map[string]time.Time{}
+	}
+	a.startSeen[key] = now
+	return true
+}
+
+// playStartRecent 最近是否已经为这个条目记过开播
+func (a *App) playStartRecent(itemID, ip string, win time.Duration) bool {
+	key := itemID + "|" + ip
+	a.startMu.Lock()
+	defer a.startMu.Unlock()
+	t, ok := a.startSeen[key]
+	return ok && time.Since(t) < win
+}
+
+// devicesPath 设备缓存文件，和配置放一起
+func (a *App) devicesPath() string {
+	return filepath.Join(filepath.Dir(a.cfgPath), "device-cache.json")
+}
+
+// loadDevices 启动时读回设备缓存，保证重启后第一场播放也能显示设备
+func (a *App) loadDevices() {
+	m := map[string]string{}
+	if b, err := os.ReadFile(a.devicesPath()); err == nil {
+		_ = json.Unmarshal(b, &m)
+	}
+	a.devMu.Lock()
+	if a.devByID == nil {
+		a.devByID = map[string]string{}
+	}
+	for k, v := range m {
+		if _, exists := a.devByID[k]; !exists {
+			a.devByID[k] = v
+		}
+	}
+	a.devMu.Unlock()
+}
+
+// saveDevices 把缓存落盘（量很小，直接覆盖写）
+func (a *App) saveDevices() {
+	a.devMu.Lock()
+	m := make(map[string]string, len(a.devByID))
+	for k, v := range a.devByID {
+		m[k] = v
+	}
+	a.devMu.Unlock()
+	if b, err := json.Marshal(m); err == nil {
+		_ = os.WriteFile(a.devicesPath(), b, 0o644)
+	}
+}

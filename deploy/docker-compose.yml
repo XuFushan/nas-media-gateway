@@ -1,0 +1,39 @@
+# 影视管理平台 · 通用 NAS 部署（Debian / Ubuntu / 群晖 / 飞牛 均适用）
+#
+# 用法：
+#   1. 复制 .env.example 为 .env，按自己的目录改
+#   2. docker compose -f deploy/docker-compose.yml up -d --build
+#
+# 说明：docker compose 会以本文件的目录（deploy/）为基准，
+#       build.context 指向上级目录，因为源码在 ../src。
+
+name: nasmanager
+
+services:
+  gateway:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: nasmanager:${VERSION:-latest}
+    container_name: nas-manager
+    restart: unless-stopped
+
+    # host 网络：才能读到宿主机的网卡速率、真实 IP
+    # 用 host 模式时下面的 ports 不生效，也不写
+    network_mode: host
+
+    environment:
+      TZ: Asia/Shanghai
+      # 容器内访问 115 / Emby 不受代理影响
+      NO_PROXY: "*"
+
+    volumes:
+      # 配置与日志索引（必须可写）
+      - ${DATA_DIR:-./data}:/app
+      # strm 输出目录：左边改成你自己的影视目录，右边固定 /strm
+      - ${STRM_DIR:-/data/strm}:/strm
+      # 只读挂载宿主机根，用于读取磁盘容量、CPU、电池
+      - /:/host:ro
+
+    mem_limit: 128m
+    pids_limit: 64
