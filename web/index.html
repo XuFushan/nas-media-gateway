@@ -331,7 +331,7 @@
     </nav>
     <div class="side-foot">
       <a class="logout" id="btnLogout">⇥ 退出登录</a>
-      v2.0.0-alpha.38 · Go 静态编译<br>内存约 5 MB
+      v2.0.0-alpha.39 · Go 静态编译<br>内存约 5 MB
     </div>
   </aside>
 
@@ -374,7 +374,7 @@
         </div>
 
         <div class="card">
-          <div class="k"><span>电池</span><span id="battTag">–</span></div>
+          <div class="k"><span id="battTitle">电池</span><span id="battTag">–</span></div>
           <div class="v" id="battPct">–<small>%</small></div>
           <div class="sub" id="battSub">–</div>
           <div class="bar"><i id="battBar" style="width:0"></i></div>
@@ -617,7 +617,6 @@
             <div class="field">
               <label>会话有效期</label>
               <input type="number" id="sessionDays" min="1" max="365" value="7">
-              <div class="hint">单位：天。默认 7 天，范围 1–365。</div>
             </div>
             <div class="field">
               <label>信任代理头</label>
@@ -625,16 +624,11 @@
                 <button data-v="false" class="on">否（直连）</button>
                 <button data-v="true">是（有反代）</button>
               </div>
-              <div class="hint">只有前面挂了 Cloudflare / Nginx 时才选「是」。直连时打开它，别人伪造一个请求头就能冒充内网地址、绕开封禁。</div>
             </div>
           </div>
 
           <div class="btns" style="margin-top:16px">
             <button class="primary" id="btnSaveLogin">保存登录设置</button>
-          </div>
-          <div class="hint" style="margin-top:14px;line-height:1.8">
-            连续 5 次登录失败封禁该 IP 30 天；局域网地址永不封禁。<br>
-            改密码后，其它设备上的登录会失效；账号清空保存即关闭登录。
           </div>
         </div>
       </section>
@@ -914,8 +908,10 @@ async function loadSys(){
     });
     if (!(s.disk||[]).length) box.innerHTML = '<div class="hint">未获取到磁盘信息</div>';
 
-    // 电池
+    // 电源 / 电池
     const b = s.battery || {};
+    $('battTitle').textContent = b.present ? '电池' : '电源';
+    const bb = $('battBar');
     if (b.present){
       $('battPct').innerHTML = (b.percent || 0) + '<small>%</small>';
       $('battTag').textContent = b.ac_online ? '已接电源' : '电池供电';
@@ -925,13 +921,22 @@ async function loadSys(){
       if (b.energy_wh) bits.push(b.energy_wh.toFixed(0) + ' Wh');
       if (b.voltage_v) bits.push(b.voltage_v.toFixed(2) + ' V');
       $('battSub').textContent = bits.join(' · ');
-      const bb = $('battBar');
       bb.style.width = Math.min(b.percent || 0, 100) + '%';
       bb.className = (b.percent < 20) ? 'err' : (b.percent < 40 ? 'warn' : '');
+    } else if (b.kind === 'ac'){
+      // 有市电节点、没有电池：台式机 / 小主机
+      $('battPct').innerHTML = '—';
+      $('battTag').textContent = b.ac_online ? '市电供电' : '未接市电';
+      $('battSub').textContent = '无电池设备';
+      bb.style.width = '0';
+      bb.className = '';
     } else {
-      $('battPct').innerHTML = '–';
-      $('battTag').textContent = '无电池';
-      $('battSub').textContent = '未检测到电池';
+      // /sys/class/power_supply 为空：虚拟机或内核未暴露电源设备
+      $('battPct').innerHTML = '—';
+      $('battTag').textContent = '无电源设备';
+      $('battSub').textContent = '系统未提供电源信息';
+      bb.style.width = '0';
+      bb.className = '';
     }
 
     // 网口

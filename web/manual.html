@@ -92,6 +92,7 @@
     <a href="#s43" class="sub">4.3 Emby 服务器</a>
     <a href="#s44" class="sub">4.4 播放反代</a>
     <a href="#s45" class="sub">4.5 生成任务</a>
+    <a href="#s46" class="sub">4.6 安全（登录与封禁）</a>
     <a href="#s5">5. 日志</a>
     <a href="#s6">6. 目录与文件</a>
     <a href="#s7">7. 主机维护</a>
@@ -107,7 +108,7 @@
 
   <main>
     <h1>影视管理平台 · 使用说明书</h1>
-    <div class="subtitle">版本 v2.0.0-alpha.24 &nbsp;·&nbsp; 适用地址 <code>http://192.168.5.10:9527</code></div>
+    <div class="subtitle">版本 v2.0.0-alpha.39 &nbsp;·&nbsp; 适用地址 <code>http://192.168.5.10:9527</code></div>
 
     <!-- ============ 1 ============ -->
     <h2 id="s1">1. 这是什么</h2>
@@ -147,7 +148,7 @@
       <tr><td>网络</td><td>物理网卡的实时上下行速率，不含 loopback</td></tr>
       <tr><td>运行时长</td><td>系统已开机的时长</td></tr>
       <tr><td>存储</td><td><code>/</code> 和 <code>/data</code> 两个文件系统的用量条</td></tr>
-      <tr><td>电池</td><td>电量百分比、充电状态、当前功率/剩余容量/电压。接了电源会显示「已接电源」，低于 40% 变黄、20% 变红</td></tr>
+      <tr><td>电池 / 电源</td><td>有电池的设备显示电量百分比、充电状态、功率/容量/电压，接电源显示「已接电源」，低于 40% 变黄、20% 变红；<b>无电池的台式机</b>显示市电是否接通；<b>虚拟机</b>里内核不提供电源设备，显示「无电源设备 / 系统未提供电源信息」属正常</td></tr>
       <tr><td>网口</td><td>每块物理网卡的连接状态、协商速率、IPv4、MAC，以及累计收发字节。虚拟网卡（docker/veth/br-）自动排除</td></tr>
     </table>
     <p>右上角两个标签分别是<b>已运行时间</b>和<b>系统负载</b>（1/5/15 分钟平均值）。</p>
@@ -519,6 +520,50 @@
     <p>在「生成 strm」页顶部。点「立即生成 strm」是异步任务，点了之后可以切到别的页面，任务继续跑。运行中按钮会禁用，下方出现进度条和当前阶段文字（读取目录 / 写入文件 / 清理）。</p>
     <p>右侧的状态胶囊会显示：<span class="kbd">空闲</span> <span class="kbd">运行中</span> <span class="kbd">上次失败</span>。</p>
     <p>「测试连接」会真的去列一次 115 的根目录，用来确认 cookie 还有效，不会改动任何文件。</p>
+
+    <h3 id="s46">4.6 安全（登录与封禁）</h3>
+    <p>面板一旦放到公网，第一件事是到「安全」页设一套账号密码。启用之后，<b>除下表放行路径外</b>，所有页面与接口都必须登录。</p>
+    <table>
+      <tr><th>放行路径</th><th>原因</th></tr>
+      <tr><td><code>/play/*</code></td><td>播放器不带 Cookie，靠播放令牌 / 地址签名自保护</td></tr>
+      <tr><td><code>/localplayer.js</code></td><td>播放器脚本，同样不带 Cookie</td></tr>
+      <tr><td><code>/health</code></td><td>容器健康检查每 30 秒调一次；拦了容器会被反复重启</td></tr>
+      <tr><td><code>/login</code>、<code>/favicon.svg</code></td><td>登录页本身与它的图标</td></tr>
+      <tr><td><code>18096</code>（Emby 反代）</td><td>独立服务，Emby 客户端不登录</td></tr>
+    </table>
+
+    <h4>登录</h4>
+    <ul>
+      <li>账号密码存在 <code>config.json</code> 的 <code>security</code> 段；密码只存 PBKDF2-SHA256 哈希（60 万次迭代、每个密码独立随机盐），<b>任何接口都不会回传哈希</b>。</li>
+      <li>登录成功后下发 <code>HttpOnly</code> Cookie，默认 7 天（「会话有效期」可改，1–365 天）。</li>
+      <li><b>改密码</b>后，其它设备上的登录立即失效，当前这台保留。</li>
+      <li><b>账号清空</b>后保存 = 关闭登录，回到不认证状态。</li>
+      <li>进程重启需要重新登录：会话只存在内存里，不在磁盘留凭据。</li>
+    </ul>
+
+    <h4>失败封禁</h4>
+    <ul>
+      <li>同一 IP 连续 <b>5 次</b>登录失败 → 封禁 <b>30 天</b>。第 5 次当次即写入封禁并提示，第 6 次起直接 403。</li>
+      <li>成功登录一次即清零；封禁到期自动解除；「安全」页可逐个<b>手动解封</b>。</li>
+      <li><b>局域网 IP 永不封禁</b>（127.0.0.1、10.x、172.16–31.x、192.168.x、fc00::），避免把自己锁在门外。</li>
+      <li>记录落盘在 <code>bans.json</code>（与 <code>config.json</code> 同目录），30 秒刷一次，<b>重启不清零</b>。</li>
+    </ul>
+
+    <h4>信任代理头</h4>
+    <p>默认<b>关</b>，只认 TCP 源地址。只有面板前面真的挂了 Cloudflare / Nginx 时才打开；打开后按 <code>CF-Connecting-IP</code> → <code>X-Real-IP</code> → <code>X-Forwarded-For</code> 取真实 IP。</p>
+    <p><b>为什么默认关</b>：直连部署时这几个头客户端可以随便伪造，打开它等于让攻击者发一行 <code>X-Forwarded-For: 192.168.1.9</code> 就变成「内网地址」，永久免封。</p>
+
+    <h4>忘记密码 / 被锁在外面</h4>
+    <pre><code># 清空账号 → 关闭登录（不需要重建镜像）
+cd &lt;compose 所在目录&gt;
+sudo sed -i 's/"login_user": "[^"]*"/"login_user": ""/' config.json
+sudo docker compose up -d --force-recreate gateway</code></pre>
+    <p>如果只是被误封：用<b>局域网</b>地址打开面板（内网永不封禁）→「安全」页解封；或删掉 <code>bans.json</code> 后重启容器。</p>
+
+    <div class="note warn">
+      <b>封的是公网出口 IP</b>
+      公司、学校这类共用出口的网络里，一个人输错 5 次，同出口的所有人都会进不来，直到解封。
+    </div>
 
     <!-- ============ 5 ============ -->
     <h2 id="s5">5. 日志</h2>

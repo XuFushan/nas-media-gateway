@@ -342,6 +342,8 @@ func readNetDetail() []NetInfo {
 
 type BatteryInfo struct {
 	Present  bool    `json:"present"`
+	// Kind 电源信息的来源：battery=有电池，ac=只有市电（无电池设备），none=系统没提供
+	Kind     string  `json:"kind"`
 	Percent  int     `json:"percent"`
 	Status   string  `json:"status"` // Charging / Discharging / Full / Not charging
 	ACOnline bool    `json:"ac_online"`
@@ -374,10 +376,16 @@ func readUintFile(p string) (uint64, bool) {
 func readBattery() BatteryInfo {
 	if platBattery != nil {
 		if b, ok := platBattery(); ok {
+			if b.Kind == "" {
+				b.Kind = "battery" // 平台实现返回的只可能是电池信息
+			}
 			return b
 		}
 	}
-	b := BatteryInfo{}
+	// 默认 none：/sys/class/power_supply 不存在或为空时，
+	// 说明内核根本没暴露电源设备（虚拟机、部分迷你主机就是这样），
+	// 前端据此显示「无电源设备」，而不是误导性的「未检测到电池」。
+	b := BatteryInfo{Kind: "none"}
 	entries, err := os.ReadDir("/sys/class/power_supply")
 	if err != nil {
 		return b
@@ -387,6 +395,9 @@ func readBattery() BatteryInfo {
 		typ := strings.TrimSpace(readFileStr(base + "/type"))
 		switch typ {
 		case "Mains", "USB", "USB_C":
+			if b.Kind == "none" {
+				b.Kind = "ac" // 有市电节点但没有电池 → 无电池设备
+			}
 			if v, ok := readUintFile(base + "/online"); ok && v == 1 {
 				b.ACOnline = true
 			}
@@ -395,6 +406,7 @@ func readBattery() BatteryInfo {
 				continue
 			}
 			b.Present = true
+			b.Kind = "battery"
 			b.Status = strings.TrimSpace(readFileStr(base + "/status"))
 			b.Health = strings.TrimSpace(readFileStr(base + "/health"))
 			if v, ok := readUintFile(base + "/capacity"); ok {
