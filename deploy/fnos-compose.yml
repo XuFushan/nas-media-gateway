@@ -1,21 +1,21 @@
-# 影视管理平台 · 飞牛 fnOS 专用 compose
+# 影视管理平台 · 飞牛 fnOS 专用 compose（直接拉已发布镜像，本机不需要构建）
 #
 # 飞牛的存储池路径固定是 /vol1/1000/…（1000 是首个用户的 UID），
 # 下面的路径按飞牛默认结构写好，按需改成你自己的。
 #
 # 用法（SSH 里执行）：
-#   cd /vol1/1000/docker/nasmanager      # 把整个「影视管理平台」文件夹放这里
-#   docker compose -f deploy/fnos-compose.yml up -d --build
+#   cd /vol1/1000/docker/nasmanager
+#   docker compose -f deploy/fnos-compose.yml up -d
 #
-# 也可以在飞牛「Docker → Compose → 新增」里直接粘贴本文件内容，
-# 但需要先把镜像 build 出来（见 deploy/README.md 第 2 步）。
+# 也可以在飞牛「Docker → Compose → 新增」里直接粘贴本文件内容。
+# 想改镜像 tag 就用 image 那一行，或改用 VERSION 变量。
 
 name: nasmanager
 
 services:
   gateway:
-    # 先用 deploy/fnos-compose.build.yml 或命令行构建出这个镜像
-    image: nasmanager:1.54.0
+    # 公开镜像，免登录拉取；CI 每次构建成功会更新 :latest
+    image: ghcr.io/xufushan/nas-media-gateway:latest
     container_name: nas-manager
     restart: unless-stopped
     network_mode: host
