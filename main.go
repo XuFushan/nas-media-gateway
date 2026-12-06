@@ -25,6 +25,9 @@ func main() {
 		cfgPath = args[0]
 	}
 	cfg, err := loadConfig(cfgPath)
+	if cfg.Strm.OutDir != "" {
+		localRoot = cfg.Strm.OutDir
+	}
 	// 容器/飞牛部署时可用 PORT 环境变量覆盖监听端口
 	if v := strings.TrimSpace(os.Getenv("PORT")); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 && n < 65536 {

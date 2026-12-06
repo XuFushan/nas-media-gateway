@@ -172,9 +172,6 @@ func (c *Config) applyDefaults() {
 		}}
 		c.Cloud115.Cookie = ""
 	}
-	if len(c.Cookies) == 0 {
-		c.Cookies = []CookieEntry{{Name: "Cookie_1", Type: "115web", Client: "web"}}
-	}
 	for i := range c.Cookies {
 		if c.Cookies[i].Name == "" {
 			c.Cookies[i].Name = fmt.Sprintf("Cookie_%d", i+1)
@@ -186,16 +183,10 @@ func (c *Config) applyDefaults() {
 			c.Cookies[i].Client = typeToClient(c.Cookies[i].Type)
 		}
 	}
-	if c.ActiveCookie == "" {
+	if c.ActiveCookie == "" && len(c.Cookies) > 0 {
 		c.ActiveCookie = c.Cookies[0].Name
 	}
 	// 旧单服务器配置 → 服务器列表
-	if len(c.Emby.Servers) == 0 {
-		c.Emby.Servers = []EmbyServer{{
-			Name: "Server_1", URL: c.Emby.URL, APIKey: c.Emby.APIKey, Enabled: true,
-		}}
-		c.Emby.URL, c.Emby.APIKey = "", ""
-	}
 	for i := range c.Emby.Servers {
 		if c.Emby.Servers[i].Name == "" {
 			c.Emby.Servers[i].Name = fmt.Sprintf("Server_%d", i+1)
@@ -235,7 +226,7 @@ func (c *Config) applyDefaults() {
 		c.Strm.OutDir = localRoot
 	}
 	c.Strm.OutDir = filepath.Clean(c.Strm.OutDir)
-	if c.Strm.OutDir != localRoot && !strings.HasPrefix(c.Strm.OutDir, localRoot+"/") {
+	if !filepath.IsAbs(c.Strm.OutDir) || c.Strm.OutDir == "/" {
 		c.Strm.OutDir = localRoot
 	}
 	if c.Strm.HostDir == "" {

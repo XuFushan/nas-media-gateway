@@ -36,4 +36,4 @@ const invalidTokenMsg = "开放平台凭据已失效，请在「网盘凭据」�
 
 // 本地保存路径的浏览根（容器内）。容器只挂载了这一个目录，
 // 允许选到它下面，但不允许跳出，否则文件会写进容器层、容器重建就丢。
-const localRoot = "/strm"
+var localRoot = "/strm"
