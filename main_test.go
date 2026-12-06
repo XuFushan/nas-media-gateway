@@ -386,3 +386,280 @@ func TestObserveSessionEventStop(t *testing.T) {
 		t.Errorf("请求体未被还原: %q", string(got))
 	}
 }
+
+// ---------------------------------------------------------------- 登录与封禁
+
+// 密码哈希：正确密码通过、错误密码不通过、两次哈希盐不同、格式被篡改一律失败
+func TestLoginPasswordHash(t *testing.T) {
+	const pw = "correct horse battery"
+	h1, err := hashLoginPassword(pw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !verifyLoginPassword(h1, pw) {
+		t.Error("正确密码应当通过")
+	}
+	if verifyLoginPassword(h1, "wrong") {
+		t.Error("错误密码不应通过")
+	}
+	h2, err := hashLoginPassword(pw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h1 == h2 {
+		t.Error("两次哈希不应相同（盐必须随机）")
+	}
+	if !verifyLoginPassword(h2, pw) {
+		t.Error("第二个哈希也应能校验")
+	}
+	bad := []string{
+		"",
+		"bcrypt$12$xxxx",
+		"pbkdf2-sha256$abc$c2FsdA$aGFzaA",
+		"pbkdf2-sha256$600000$$",
+		"pbkdf2-sha256$600000$YQ$YQ", // 盐太短、哈希太短
+	}
+	for _, s := range bad {
+		if verifyLoginPassword(s, pw) {
+			t.Errorf("异常格式 %q 不应通过", s)
+		}
+	}
+}
+
+// 会话：有效 → 过期失效 → 注销失效
+func TestSessionLifecycle(t *testing.T) {
+	s := newSessionStore()
+	now := time.Now()
+	tok, err := s.create("admin", time.Hour, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u, ok := s.user(tok, now); !ok || u != "admin" {
+		t.Fatalf("新会话应当有效，实际 ok=%v user=%q", ok, u)
+	}
+	if _, ok := s.user(tok, now.Add(2*time.Hour)); ok {
+		t.Error("过期后不应有效")
+	}
+	tok2, _ := s.create("admin", time.Hour, now)
+	s.drop(tok2)
+	if _, ok := s.user(tok2, now); ok {
+		t.Error("注销后不应有效")
+	}
+	// 清理过期项：只清过期的，未过期的不动
+	live, _ := s.create("admin", time.Hour, now)
+	_, _ = s.create("x", time.Millisecond, now)
+	s.sweep(now.Add(time.Minute))
+	if n := s.count(); n != 1 {
+		t.Errorf("清理后应只剩 1 个有效会话，实际 %d", n)
+	}
+	if _, ok := s.user(live, now.Add(time.Minute)); !ok {
+		t.Error("未过期的会话不应被清理")
+	}
+}
+
+// 改密码后其它会话失效，当前会话保留
+func TestSessionDropOthers(t *testing.T) {
+	s := newSessionStore()
+	now := time.Now()
+	a, _ := s.create("admin", time.Hour, now)
+	b, _ := s.create("admin", time.Hour, now)
+	s.dropAllExcept(a)
+	if _, ok := s.user(b, now); ok {
+		t.Error("其它会话应失效")
+	}
+	if _, ok := s.user(a, now); !ok {
+		t.Error("当前会话应保留")
+	}
+}
+
+// 封禁阈值：第 5 次触发，剩余时间正确，到期自动解除
+func TestBanThresholdAndExpiry(t *testing.T) {
+	b := newBanStore(t.TempDir())
+	now := time.Now()
+	ip := "203.0.113.9"
+
+	for i := 1; i < loginBanThreshold; i++ {
+		if b.Fail(ip, loginBanThreshold, loginBanDuration, "登录失败", now) {
+			t.Fatalf("第 %d 次不应触发封禁", i)
+		}
+		if banned, _ := b.Banned(ip, now); banned {
+			t.Fatalf("未达阈值不应封禁（第 %d 次）", i)
+		}
+	}
+	if !b.Fail(ip, loginBanThreshold, loginBanDuration, "登录失败", now) {
+		t.Fatal("第 5 次应当触发封禁")
+	}
+	banned, remain := b.Banned(ip, now)
+	if !banned || remain <= 0 {
+		t.Fatalf("应处于封禁中，banned=%v remain=%d", banned, remain)
+	}
+	if remain > int64(loginBanDuration.Seconds()) {
+		t.Errorf("剩余时间不应超过封禁时长：%d", remain)
+	}
+	if banned, _ := b.Banned(ip, now.Add(loginBanDuration+time.Minute)); banned {
+		t.Error("到期后应自动解除")
+	}
+}
+
+// 封禁必须落盘：进程重启后仍然生效
+func TestBanPersistAcrossRestart(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	ip := "198.51.100.7"
+
+	b := newBanStore(dir)
+	for i := 0; i < loginBanThreshold; i++ {
+		b.Fail(ip, loginBanThreshold, loginBanDuration, "登录失败", now)
+	}
+	b.save()
+
+	b2 := newBanStore(dir)
+	if banned, _ := b2.Banned(ip, now); !banned {
+		t.Error("重启后封禁应当仍然生效")
+	}
+	if !b2.Unban(ip) {
+		t.Error("解封应当成功")
+	}
+	if banned, _ := b2.Banned(ip, now); banned {
+		t.Error("解封后不应再封禁")
+	}
+}
+
+// 真实 IP：默认不信代理头（可伪造），只有 trust_proxy 才取
+func TestClientIPTrust(t *testing.T) {
+	r := httptest.NewRequest("POST", "/login", nil)
+	r.RemoteAddr = "192.168.5.4:5555"
+	r.Header.Set("X-Forwarded-For", "203.0.113.9")
+	r.Header.Set("CF-Connecting-IP", "203.0.113.10")
+	r.Header.Set("X-Real-IP", "203.0.113.11")
+
+	if got := clientIPForBan(r, false); got != "192.168.5.4" {
+		t.Errorf("不信任代理头时应取 RemoteAddr，实际 %q", got)
+	}
+	if got := clientIPForBan(r, true); got != "203.0.113.10" {
+		t.Errorf("信任时应优先 CF-Connecting-IP，实际 %q", got)
+	}
+
+	// 只有 XFF 时取第一个合法值
+	r2 := httptest.NewRequest("POST", "/login", nil)
+	r2.RemoteAddr = "10.0.0.2:1234"
+	r2.Header.Set("X-Forwarded-For", "garbage, 1.2.3.4, 5.6.7.8")
+	if got := clientIPForBan(r2, true); got != "1.2.3.4" {
+		t.Errorf("XFF 应取第一个合法 IP，实际 %q", got)
+	}
+}
+
+// 路由鉴权：放行名单 / 未登录 / 未登录 API / 带会话
+func TestAuthGuardRoutes(t *testing.T) {
+	app := &App{sess: newSessionStore()}
+	cfg := &Config{}
+	cfg.Security.LoginUser = "admin"
+	cfg.Security.LoginPassHash = "pbkdf2-sha256$600000$c2FsdA$aGFzaA" // 只用于判定启用
+	cfg.Security.SessionDays = 7
+	app.cfg = cfg
+
+	h := app.authGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	cases := []struct {
+		path string
+		want int
+	}{
+		{"/health", 200},
+		{"/play/abc.mkv", 200},
+		{"/localplayer.js", 200},
+		{"/favicon.svg", 200},
+		{"/api/config", 401},
+		{"/api/status", 401},
+		{"/", 302},
+		{"/manual.html", 302},
+	}
+	for _, c := range cases {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", c.path, nil)
+		req.RemoteAddr = "203.0.113.9:5000"
+		h.ServeHTTP(rec, req)
+		if rec.Code != c.want {
+			t.Errorf("%s 期望 %d，实际 %d", c.path, c.want, rec.Code)
+		}
+	}
+
+	// API 未登录要有 JSON，别给前端返回一段 HTML
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/config", nil)
+	req.RemoteAddr = "203.0.113.9:5000"
+	h.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), "unauthorized") {
+		t.Errorf("API 未登录应返回 JSON unauthorized，实际 %q", rec.Body.String())
+	}
+
+	// 带有效会话放行
+	tok, _ := app.sess.create("admin", time.Hour, time.Now())
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("GET", "/api/config", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: tok})
+	h.ServeHTTP(rec, req)
+	if rec.Code != 200 {
+		t.Errorf("带会话应放行，实际 %d", rec.Code)
+	}
+}
+
+// 被封禁 IP 一律 403；局域网地址不受影响
+func TestAuthGuardBlocksBannedIP(t *testing.T) {
+	app := &App{sess: newSessionStore(), bans: newBanStore(t.TempDir())}
+	app.cfg = &Config{} // 未启用登录：只测封禁这一层
+
+	now := time.Now()
+	for i := 0; i < loginBanThreshold; i++ {
+		app.bans.Fail("203.0.113.9", loginBanThreshold, loginBanDuration, "登录失败", now)
+	}
+
+	h := app.authGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/config", nil)
+	req.RemoteAddr = "203.0.113.9:1234"
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("被封禁的 IP 应返回 403，实际 %d", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("GET", "/api/config", nil)
+	req.RemoteAddr = "192.168.5.4:1234"
+	h.ServeHTTP(rec, req)
+	if rec.Code == http.StatusForbidden {
+		t.Error("局域网 IP 不应被封禁")
+	}
+
+	// 放行名单不受封禁影响（播放链路不能被登录/封禁挡住）
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("GET", "/play/abc.mkv", nil)
+	req.RemoteAddr = "203.0.113.9:1234"
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("/play 属于放行名单，实际 %d", rec.Code)
+	}
+}
+
+// 登录后的回跳地址只能站内，挡开放重定向
+func TestSafeNext(t *testing.T) {
+	cases := map[string]string{
+		"":               "/",
+		"/":              "/",
+		"/api/config":    "/api/config",
+		"//evil.com":     "/",
+		"http://x/y":     "/",
+		"/login":         "/",
+		"/login?next=/a": "/",
+		"/logout":        "/",
+	}
+	for in, want := range cases {
+		if got := safeNext(in); got != want {
+			t.Errorf("safeNext(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

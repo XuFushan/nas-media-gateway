@@ -106,9 +106,15 @@ func (a *App) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 		"no_prefetch":     cfg.Play.NoPrefetch,
 		"allow_transcode": cfg.Emby.AllowTranscode,
 		"sign_strm":       cfg.Auth.SignStrm,
+		"local_root":      localRoot,
 		"log_requests":    cfg.Log.Requests,
 		"log_probe":       cfg.Log.Probe,
 		"log_upstream":    cfg.Log.Upstream,
+		// 登录设置：只下发账号与开关，哈希永远不出服务端
+		"login_user":    cfg.Security.LoginUser,
+		"login_enabled": loginEnabled(cfg),
+		"session_days":  cfg.Security.SessionDays,
+		"trust_proxy":   cfg.Security.TrustProxy,
 	})
 }
 
@@ -214,8 +220,55 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad json", 400)
 		return
 	}
+
+	// 登录设置（方案 B）：先在锁外完成校验和 PBKDF2（约 0.5 秒，不能占着写锁），
+	// 再进锁落值。校验失败直接 400，内存配置一个字都不改。
+	// 账号置空 = 关闭登录（保留一条手动回退的路）；密码置空 = 不改密码。
+	snap := a.snapshot()
+	oldUser, oldHash := snap.Security.LoginUser, snap.Security.LoginPassHash
+	newUser, newHash := oldUser, oldHash
+	passwordChanged := false
+	var validationErr string
+	if raw, ok := in["login_user"]; ok {
+		user, _ := raw.(string)
+		user = strings.TrimSpace(user)
+		pass, _ := in["login_pass"].(string)
+		var hash string
+		if pass != "" {
+			if len([]rune(pass)) < minPasswordLen {
+				validationErr = fmt.Sprintf("密码至少 %d 位", minPasswordLen)
+			} else if h, err := hashLoginPassword(pass); err != nil {
+				validationErr = "生成密码哈希失败：" + err.Error()
+			} else {
+				hash = h
+			}
+		}
+		if validationErr == "" {
+			switch {
+			case user == "":
+				newUser, newHash = "", ""
+			case hash == "" && oldHash == "":
+				validationErr = fmt.Sprintf("首次启用登录必须设置密码（至少 %d 位）", minPasswordLen)
+			default:
+				if hash != "" {
+					newHash = hash
+					passwordChanged = true
+				}
+				newUser = user
+			}
+		}
+	}
+	if validationErr != "" {
+		http.Error(w, validationErr, http.StatusBadRequest)
+		return
+	}
+	loginChanged := newUser != oldUser || newHash != oldHash
+	loginNow := newUser != "" && newHash != ""
+	loginName := newUser
+
 	a.mu.Lock()
 	cfg := a.cfg
+	cfg.Security.LoginUser, cfg.Security.LoginPassHash = newUser, newHash
 
 	// 拍一份旧值快照，保存后比对出「改了哪些」，写进日志
 	oldSched := cfg.Schedule
@@ -445,6 +498,13 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		cfg.UI.Password = v
 	}
 
+	if v, ok := in["session_days"].(float64); ok && v >= 1 && v <= 365 {
+		cfg.Security.SessionDays = int(v)
+	}
+	if v, ok := in["trust_proxy"].(bool); ok {
+		cfg.Security.TrustProxy = v
+	}
+
 	// 先在锁内收集变更（只算不写），解锁后再落日志，避免 logf 重复加锁死锁
 	changes := a.collectChanges(cfg, oldSched, oldPlayMode, oldWatch.Enabled, oldWatch.IntervalSec, oldPrune, oldCookies, oldServers)
 
@@ -453,6 +513,17 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), 500)
 		return
+	}
+	// 改密码后让其它设备的登录失效，当前这台保留
+	if passwordChanged && a.sess != nil {
+		a.sess.dropAllExcept(sessionToken(r))
+	}
+	if loginChanged {
+		if loginNow {
+			a.logf("[AUTH] 登录页已启用（账号 %s）", loginName)
+		} else {
+			a.logf("[AUTH] 登录已关闭")
+		}
 	}
 	a.applyEmbyProxy()
 	for _, line := range changes {

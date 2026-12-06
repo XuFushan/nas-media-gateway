@@ -120,9 +120,20 @@ type Config struct {
 	UI struct {
 		Password string `json:"password"`
 	} `json:"ui"`
-	// Security 配置加密：开启后 cookie / refresh_token / API Key 以 enc:v1: 前缀存储
+	// Security 安全设置。
+	// 登录页（方案 B）：login_user 与 login_pass_hash 同时非空才启用；
+	// 启用后 ui.password（BasicAuth）自动失效。
 	Security struct {
 		Encrypt bool `json:"encrypt"`
+		// LoginUser 管理员账号
+		LoginUser string `json:"login_user,omitempty"`
+		// LoginPassHash 只由服务端写入（pbkdf2-sha256$…），任何 API 都不回传
+		LoginPassHash string `json:"login_pass_hash,omitempty"`
+		// SessionDays 登录会话有效期（天），默认 7
+		SessionDays int `json:"session_days"`
+		// TrustProxy 是否信任反代头（CF-Connecting-IP / X-Real-IP / X-Forwarded-For）。
+		// 默认 false：直连部署时这些头可被客户端伪造，信任会让封禁被绕过。
+		TrustProxy bool `json:"trust_proxy"`
 	} `json:"security"`
 
 	// Auth.SignStrm 播放地址签名（见 F12）
@@ -160,6 +171,22 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Log.RetainDays <= 0 {
 		c.Log.RetainDays = 30
+	}
+	// 登录会话：默认 7 天，clamp 到 1–365
+	c.Security.LoginUser = strings.TrimSpace(c.Security.LoginUser)
+	if c.Security.SessionDays <= 0 {
+		c.Security.SessionDays = 7
+	}
+	if c.Security.SessionDays > 365 {
+		c.Security.SessionDays = 365
+	}
+	// 只有账号没有哈希（或反过来）属于半配置状态，按「未启用登录」处理，
+	// 免得用户手动改配置留下一个永远登不进去的登录页。
+	if c.Security.LoginUser == "" {
+		c.Security.LoginPassHash = ""
+	}
+	if c.Security.LoginPassHash == "" {
+		c.Security.LoginUser = ""
 	}
 	// 旧开关 log_play_requests 等价于 log.requests
 	if c.LogPlayReq {

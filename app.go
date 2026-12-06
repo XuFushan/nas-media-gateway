@@ -75,6 +75,10 @@ type App struct {
 	proxyKey   string // 当前反代参数指纹，没变就不重启
 	proxyCache map[string]proxyItem
 
+	// 登录会话与失败封禁（方案 B）
+	sess *sessionStore
+	bans *banStore
+
 	sys *SysSampler
 }
 

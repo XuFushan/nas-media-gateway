@@ -22,9 +22,9 @@ import (
 const banFlushInterval = 30 * time.Second
 
 type banEntry struct {
-	Failures  int   `json:"failures"`
-	BannedTo  int64 `json:"banned_to,omitempty"` // unix 秒，0 表示未封禁
-	LastFail  int64 `json:"last_fail"`
+	Failures  int    `json:"failures"`
+	BannedTo  int64  `json:"banned_to,omitempty"` // unix 秒，0 表示未封禁
+	LastFail  int64  `json:"last_fail"`
 	BlockedBy string `json:"blocked_by,omitempty"`
 }
 
@@ -109,6 +109,19 @@ func (b *banStore) Fail(ip string, threshold int, banFor time.Duration, why stri
 	return false
 }
 
+// failures 当前连续失败次数（未封禁时用来提示「还可尝试 N 次」）
+func (b *banStore) failures(ip string) int {
+	if ip == "" {
+		return 0
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if e, ok := b.m[ip]; ok {
+		return e.Failures
+	}
+	return 0
+}
+
 // Succeed 认证成功后清零
 func (b *banStore) Succeed(ip string) {
 	if ip == "" {
@@ -175,34 +188,42 @@ func (b *banStore) startFlusher(stop <-chan struct{}) {
 
 // ---------------------------------------------------------------- IP 解析
 
-// clientIPForBan 取真实客户端 IP：优先代理头，最后退回连接地址。
-// 只接受合法 IP，取不到就返回空字符串（空字符串不参与封禁，避免误封代理）。
-func clientIPForBan(r *http.Request) string {
-	// 1) Cloudflare
-	if v := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); v != "" {
-		if net.ParseIP(v) != nil {
-			return v
-		}
-	}
-	// 2) Nginx 常用
-	if v := strings.TrimSpace(r.Header.Get("X-Real-IP")); v != "" {
-		if net.ParseIP(v) != nil {
-			return v
-		}
-	}
-	// 3) 标准链路：取第一个
-	if v := r.Header.Get("X-Forwarded-For"); v != "" {
-		for _, part := range strings.Split(v, ",") {
-			p := strings.TrimSpace(part)
-			if p == "" {
-				continue
-			}
-			if ip := net.ParseIP(p); ip != nil {
-				return p
+// clientIPForBan 取真实客户端 IP。
+//
+// trustProxy=false（默认）：只认 TCP 源地址 RemoteAddr。
+// 原因是直连部署（路由器直接把端口映射到本机）时，下面那几个头客户端可以随便伪造，
+// 信任它们等于让攻击者发一行 "X-Forwarded-For: 192.168.1.9" 就变成「局域网」，永不封禁。
+//
+// trustProxy=true：前面真的挂了 Cloudflare / Nginx 时才用，
+// 按 CF-Connecting-IP → X-Real-IP → X-Forwarded-For（取第一个合法值）依次取。
+func clientIPForBan(r *http.Request, trustProxy bool) string {
+	if trustProxy {
+		// 1) Cloudflare
+		if v := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); v != "" {
+			if net.ParseIP(v) != nil {
+				return v
 			}
 		}
+		// 2) Nginx 常用
+		if v := strings.TrimSpace(r.Header.Get("X-Real-IP")); v != "" {
+			if net.ParseIP(v) != nil {
+				return v
+			}
+		}
+		// 3) 标准链路：取第一个
+		if v := r.Header.Get("X-Forwarded-For"); v != "" {
+			for _, part := range strings.Split(v, ",") {
+				p := strings.TrimSpace(part)
+				if p == "" {
+					continue
+				}
+				if ip := net.ParseIP(p); ip != nil {
+					return p
+				}
+			}
+		}
 	}
-	// 4) 直连
+	// 4) 直连：TCP 源地址
 	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 		return h
 	}

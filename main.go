@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -39,6 +40,12 @@ func main() {
 	}
 	app := &App{cfgPath: cfgPath, cfg: cfg, startAt: time.Now()}
 	app.limiter = newPlayLimiter()
+	// 登录会话（内存态）与失败封禁（落盘 bans.json，重启不清零）
+	app.sess = newSessionStore()
+	app.bans = newBanStore(filepath.Dir(cfgPath))
+	authStop := make(chan struct{})
+	app.bans.startFlusher(authStop)
+	app.sess.startSweeper(authStop)
 	app.loadIndex()
 	app.loadOwners()
 	app.loadDevices()

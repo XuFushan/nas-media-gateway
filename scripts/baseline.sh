@@ -19,6 +19,15 @@ if [ -n "${SMOKE_USER:-}" ]; then
   AUTH=(-u "${SMOKE_USER}:${SMOKE_PASS:-}")
 fi
 
+# 登录页启用时，先拿一个会话 Cookie，否则后面全是 302
+JAR="$(mktemp -t ngw-baseline.XXXXXX 2>/dev/null || mktemp)"
+trap 'rm -f "$JAR"' EXIT
+if [ -n "${SMOKE_USER:-}" ]; then
+  curl -s -m "$CURL_TIMEOUT" -o /dev/null -c "$JAR" \
+    --data-urlencode "user=${SMOKE_USER}" --data-urlencode "pass=${SMOKE_PASS:-}" \
+    "$BASE/login" 2>/dev/null
+fi
+
 # 脱敏：删掉所有 URL 里的 query，删掉形如长串签名的值
 sanitize() {
   sed -E \
@@ -34,16 +43,16 @@ echo "proxy: $PROXY"
 echo
 
 echo "== version =="
-curl -s -m "$CURL_TIMEOUT" "${AUTH[@]}" "$BASE/" | grep -o 'v[0-9][0-9A-Za-z.-]* · Go[^<]*' | head -1
-curl -s -m "$CURL_TIMEOUT" "${AUTH[@]}" "$BASE/manual.html" | grep -o '版本 v[0-9][0-9A-Za-z.-]*' | head -1
+curl -s -m "$CURL_TIMEOUT" -b "$JAR" "${AUTH[@]}" "$BASE/" | grep -o 'v[0-9][0-9A-Za-z.-]* · Go[^<]*' | head -1
+curl -s -m "$CURL_TIMEOUT" -b "$JAR" "${AUTH[@]}" "$BASE/manual.html" | grep -o '版本 v[0-9][0-9A-Za-z.-]*' | head -1
 echo
 
 echo "== health =="
-curl -s -m "$CURL_TIMEOUT" "${AUTH[@]}" "$BASE/health"
+curl -s -m "$CURL_TIMEOUT" -b "$JAR" "${AUTH[@]}" "$BASE/health"
 echo
 
 echo "== config (masked by server) =="
-curl -s -m "$CURL_TIMEOUT" "${AUTH[@]}" "$BASE/api/config" |
+curl -s -m "$CURL_TIMEOUT" -b "$JAR" "${AUTH[@]}" "$BASE/api/config" |
   python3 -c '
 import json,sys
 d=json.load(sys.stdin)
@@ -58,7 +67,7 @@ for k in sorted(d):
 echo
 
 echo "== status =="
-curl -s -m "$CURL_TIMEOUT" "${AUTH[@]}" "$BASE/api/status" |
+curl -s -m "$CURL_TIMEOUT" -b "$JAR" "${AUTH[@]}" "$BASE/api/status" |
   python3 -c '
 import json,sys
 d=json.load(sys.stdin)
@@ -81,17 +90,17 @@ if [ -n "$PC" ]; then
   echo
 
   echo "== /play response headers =="
-  curl -s -m "$CURL_TIMEOUT" -o /dev/null -D - "${AUTH[@]}" "$BASE/play/$PC.mkv" |
+  curl -s -m "$CURL_TIMEOUT" -o /dev/null -D - -b "$JAR" "${AUTH[@]}" "$BASE/play/$PC.mkv" |
     grep -iE '^(HTTP/|Location|Content-Type|Cache-Control|Pragma|Expires|Referrer-Policy|Content-Length)' |
     sort | sanitize
   echo
 
   echo "== /play status =="
-  curl -s -m "$CURL_TIMEOUT" -o /dev/null -w 'code=%{http_code}\n' "${AUTH[@]}" "$BASE/play/$PC.mkv"
+  curl -s -m "$CURL_TIMEOUT" -o /dev/null -w 'code=%{http_code}\n' -b "$JAR" "${AUTH[@]}" "$BASE/play/$PC.mkv"
   echo
 
   echo "== /stream response headers =="
-  curl -s -m 30 -r 0-1023 -o /dev/null -D - "${AUTH[@]}" "$BASE/stream/$PC.mkv" |
+  curl -s -m 30 -r 0-1023 -o /dev/null -D - -b "$JAR" "${AUTH[@]}" "$BASE/stream/$PC.mkv" |
     grep -iE '^(HTTP/|Content-Type|Content-Length|Content-Range|Accept-Ranges|ETag)' |
     sort | sanitize
   echo
@@ -102,13 +111,13 @@ else
 fi
 
 echo "== proxy headers =="
-curl -s -m "$CURL_TIMEOUT" -o /dev/null -D - "${AUTH[@]}" "$PROXY/" |
+curl -s -m "$CURL_TIMEOUT" -o /dev/null -D - -b "$JAR" "${AUTH[@]}" "$PROXY/" |
   grep -iE '^(HTTP/|Content-Type|Content-Length|X-Powered-By)' | sort | sanitize
 echo
 
 echo "== proxy injection =="
 # Emby 根路径会 302 到 web/index.html，需跟随跳转才能看到注入
-curl -sL -m "$CURL_TIMEOUT" "${AUTH[@]}" "$PROXY/" | grep -c 'localplayer.js' | sed 's/^/localplayer_script_occurrences: /'
+curl -sL -m "$CURL_TIMEOUT" -b "$JAR" "${AUTH[@]}" "$PROXY/" | grep -c 'localplayer.js' | sed 's/^/localplayer_script_occurrences: /'
 echo
 
 echo "== log sample (last 5, sanitized) =="
