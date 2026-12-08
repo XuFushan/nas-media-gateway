@@ -27,6 +27,12 @@
 
 ### 最近更新
 
+**2.0.0-alpha.57**
+
+- 播放/凭据检测遇到 `access_token 校验失败` 时自动强刷一次并重试
+- 强刷被 115 限流或 refresh_token 无效时清空失效缓存，避免一直拿旧 token 请求
+- 凭据检测对「限流」和「refresh_token 无效」给出不同提示
+
 **2.0.0-alpha.56**
 
 - 保存 115 开放平台 Token 时先校验：确定不是 refresh_token 会直接拒绝并提示，避免 access_token 过期后才出问题

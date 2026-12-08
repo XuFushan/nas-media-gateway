@@ -364,12 +364,26 @@ func (a *App) handleCredHealth(w http.ResponseWriter, r *http.Request) {
 			cli.Token = a.ensureOpenToken(e.Name)
 			if cli.Token == "" {
 				it.Msg = "token 不可用（失效或刷新被限流）"
-			} else if list, err := cli.listDir(root); err != nil {
-				it.Msg = truncate(err.Error(), 120)
 			} else {
-				it.OK = true
-				it.Msg = "正常"
-				it.Count = len(list)
+				list, err := cli.listDir(root)
+				if err != nil && isOpenAuthErr(err) {
+					if nt := a.forceRefreshOpenToken(e.Name); nt != "" {
+						cli.Token = nt
+						list, err = cli.listDir(root)
+					} else {
+						it.Msg = "access_token 已失效，115 刷新被限流；请 3–5 分钟后点「检测」重试"
+						it.MS = time.Since(t0).Milliseconds()
+						out = append(out, it)
+						continue
+					}
+				}
+				if err != nil {
+					it.Msg = truncate(err.Error(), 120)
+				} else {
+					it.OK = true
+					it.Msg = "正常"
+					it.Count = len(list)
+				}
 			}
 		} else {
 			cli := newC115ByName(cfg, e.Name)

@@ -352,6 +352,13 @@ func (a *App) servePlay(w http.ResponseWriter, r *http.Request, pc string) {
 		cli.UA = ua
 	}
 	u, hit, err := a.resolveLink(cfg, cli, pc, r)
+	if err != nil && isOpenAuthErr(err) {
+		// 缓存里的 access_token 可能已被 115 提前吊销：强刷一次再试
+		if nt := a.forceRefreshOpenToken(""); nt != "" {
+			cli.Token = nt
+			u, hit, err = a.resolveLink(cfg, cli, pc, r)
+		}
+	}
 	if err != nil {
 		if err == errBusy {
 			http.Error(w, errBusy.Error(), http.StatusServiceUnavailable)

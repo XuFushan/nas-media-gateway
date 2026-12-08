@@ -155,6 +155,63 @@ func refreshOpenToken(refresh string) (string, string, int, error) {
 	return out.Data.AccessToken, out.Data.RefreshToken, exp, nil
 }
 
+// isOpenAuthErr 判断是不是 access_token 被 115 判定无效
+func isOpenAuthErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := strings.ToLower(err.Error())
+	return strings.Contains(s, "40140126") || (strings.Contains(s, "access_token") && strings.Contains(s, "校验失败"))
+}
+
+// forceRefreshOpenToken 忽略缓存强制刷新一次，并写回轮换后的 refresh_token
+func (a *App) forceRefreshOpenToken(want string) string {
+	a.mu.Lock()
+	var name, val string
+	for _, e := range a.cfg.Cookies {
+		if e.Type != "115open" || strings.TrimSpace(e.Value) == "" {
+			continue
+		}
+		if want != "" && e.Name != want {
+			continue
+		}
+		name, val = e.Name, strings.TrimSpace(e.Value)
+		break
+	}
+	a.mu.Unlock()
+	if name == "" {
+		return ""
+	}
+	at, rt, exp, err := refreshOpenToken(val)
+	if err != nil {
+		a.mu.Lock()
+		// 缓存的 access_token 已被 115 提前吊销：清掉，避免后续一直拿它去请求
+		a.cfg.Open.AccessToken = ""
+		a.cfg.Open.ExpireAt = 0
+		if te, ok := err.(*tokenRefreshError); ok && te.Fatal {
+			a.cfg.Open.Invalid = true
+		}
+		_ = saveConfig(a.cfgPath, a.cfg)
+		a.mu.Unlock()
+		a.logf("[AUTH] 强刷失败，已清空失效缓存｜%v", err)
+		return ""
+	}
+	a.mu.Lock()
+	a.cfg.Open.AccessToken = at
+	a.cfg.Open.ExpireAt = time.Now().Unix() + int64(exp)
+	a.cfg.Open.Invalid = false
+	if rt != "" {
+		if e := a.cfg.cookieByName(name); e != nil {
+			e.Value = rt
+		}
+	}
+	_ = saveConfig(a.cfgPath, a.cfg)
+	a.lastTokenRefresh = time.Now()
+	a.mu.Unlock()
+	a.logf("[AUTH] 已强制刷新开放平台 token")
+	return at
+}
+
 // ensureOpenToken 确保手上有一个可用的 access_token：
 // 缓存没过期就用缓存，否则用凭据里的 refresh_token 换一个新的并写回配置。
 func (a *App) ensureOpenToken(want string) string {
@@ -180,6 +237,10 @@ func (a *App) ensureOpenToken(want string) string {
 	}
 
 	if name == "" {
+		return ""
+	}
+	// 没有缓存时也遵守最小刷新间隔，避免把 115 的频控越踩越深
+	if cached == "" && time.Since(a.lastTokenRefresh) < tokenRefreshMinGap {
 		return ""
 	}
 	// 剩余有效期 > 15 分钟直接用缓存；否则提前刷新。
