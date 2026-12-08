@@ -1956,7 +1956,7 @@ $('localUp').onclick = () => {
 
 $('localChoose').onclick = () => {
   $('outDirRaw').value = localPath;
-  $('outDir').value = hostPath(localPath);
+  $('outDir').value = localPath;
   $('localModal').classList.remove('on');
   setDirty(true);
   toast('保存路径已设为：' + localPath, 'ok');
@@ -2002,6 +2002,15 @@ async function loadLocal(p){
       box.appendChild(el);
     });
   }catch(e){
+    // 目录不存在时自动退到上级，避免卡在死路径
+    if (p && p !== '/') {
+      const parent = p.replace(/\/[^/]+\/?$/, '') || '/';
+      if (parent !== p) {
+        toast('目录不存在，已跳到：' + parent, 'err');
+        loadLocal(parent);
+        return;
+      }
+    }
     $('localList').innerHTML = '<div class="hint" style="padding:12px">读取失败：' + e.message + '</div>';
   }
 }
