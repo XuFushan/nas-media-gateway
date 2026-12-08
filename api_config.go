@@ -71,6 +71,7 @@ func (a *App) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 		Masked  string `json:"masked"`
 
 		StrmPrefix string `json:"strm_prefix"`
+		ProxyPort  int    `json:"proxy_port"`
 	}
 	es := make([]embyView, 0, len(cfg.Emby.Servers))
 	for _, s := range cfg.Emby.Servers {
@@ -78,6 +79,7 @@ func (a *App) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 			Name: s.Name, URL: s.URL, Enabled: s.Enabled,
 			Set: s.APIKey != "", Masked: maskKey(s.APIKey),
 			StrmPrefix: s.StrmPrefix,
+			ProxyPort:  s.ProxyPort,
 		})
 	}
 
@@ -466,6 +468,10 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 			if strmPrefix == "" {
 				strmPrefix = "/mnt/strm"
 			}
+			proxyPort := 0
+			if v, ok := m["proxy_port"].(float64); ok && v >= 0 && v <= 65535 {
+				proxyPort = int(v)
+			}
 			if isMaskValue(key) {
 				for _, old := range cfg.Emby.Servers {
 					// 先按改名前匹配，再按新名字兜底
@@ -478,7 +484,7 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 			next = append(next, EmbyServer{
 				Name: name, URL: strings.TrimRight(strings.TrimSpace(url), "/"),
 				APIKey: key, Enabled: enabled,
-				StrmPrefix: strmPrefix,
+				StrmPrefix: strmPrefix, ProxyPort: proxyPort,
 			})
 		}
 		if len(next) > 0 {

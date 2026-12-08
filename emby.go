@@ -238,69 +238,78 @@ func (a *App) flushImageUpstreamErr() {
 	}
 }
 
-// applyEmbyProxy 反代端口全局唯一，转发给第一台「已启用」的服务器。
-// 端口固定为 cfg.EmbyProxy.Port（默认 18096），不随服务器数量变化。
+// applyEmbyProxy 为每台启用的 Emby 服务器启动独立反代端口：
+//   - 服务器配置了 proxy_port 就用它，否则回落到全局 emby_proxy.port
+//   - 端口必须唯一；重复的只启动第一条，并记录错误
 func (a *App) applyEmbyProxy() {
 	cfg := a.snapshot()
 
-	var srv EmbyServer
-	found := false
+	type job struct {
+		srv  EmbyServer
+		port int
+	}
+	var jobs []job
+	var keyParts []string
+	used := map[int]string{}
+	globalPort := cfg.EmbyProxy.Port
 	for _, s := range cfg.Emby.Servers {
-		if s.Enabled && s.URL != "" {
-			srv, found = s, true
-			break
+		if !s.Enabled || strings.TrimSpace(s.URL) == "" {
+			continue
 		}
+		port := s.ProxyPort
+		if port <= 0 {
+			port = globalPort
+		}
+		if port == cfg.HTTP.Port {
+			a.logf("[ERR] 反代端口不能和主端口相同（%d，服务器 %s），已跳过", port, s.Name)
+			continue
+		}
+		if prev, ok := used[port]; ok {
+			a.logf("[ERR] 服务器 %s 与 %s 的反代端口重复（%d），已跳过；每台服务器必须用不同端口", s.Name, prev, port)
+			continue
+		}
+		used[port] = s.Name
+		jobs = append(jobs, job{srv: s, port: port})
+		keyParts = append(keyParts, fmt.Sprintf("%s|%s|%s|%d", s.Name, s.URL, s.StrmPrefix, port))
 	}
+	key := strings.Join(keyParts, ";")
 
-	// 参数没变就不重启监听，避免每次保存配置都刷一条「反代已启动」日志
-	key := ""
-	if found {
-		key = fmt.Sprintf("%s|%s|%s|%d", srv.Name, srv.URL, srv.StrmPrefix, cfg.EmbyProxy.Port)
-	}
 	a.proxyMu.Lock()
-	sameKey := key != "" && key == a.proxyKey && len(a.proxySrvs) > 0
+	sameKey := key == a.proxyKey && ((key == "" && len(a.proxySrvs) == 0) || key != "")
 	a.proxyMu.Unlock()
 	if sameKey {
 		return
 	}
 	a.proxyMu.Lock()
 	a.proxyKey = key
-	a.proxyMu.Unlock()
-
-	a.proxyMu.Lock()
 	old := a.proxySrvs
 	a.proxySrvs = map[string]*http.Server{}
 	a.proxyMu.Unlock()
 
-	for _, s := range old {
+	for _, srv := range old {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		_ = s.Shutdown(ctx)
+		_ = srv.Shutdown(ctx)
 		cancel()
 	}
 
-	if !found {
-		return
-	}
-	if cfg.EmbyProxy.Port == cfg.HTTP.Port {
-		a.logf("[ERR] 反代端口不能和主端口相同（%d），已跳过", cfg.EmbyProxy.Port)
-		return
-	}
-	httpSrv := &http.Server{
-		Addr:              fmt.Sprintf("%s:%d", cfg.HTTP.Host, cfg.EmbyProxy.Port),
-		Handler:           a.proxyHandler(cfg, srv),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-	a.proxyMu.Lock()
-	a.proxySrvs[srv.Name] = httpSrv
-	a.proxyMu.Unlock()
-
-	go func(s EmbyServer, srv *http.Server) {
-		a.logf("[SVC] 播放反代已启动 ::%d → %s（strm 前缀 %s）",
-			cfg.EmbyProxy.Port, s.URL, s.StrmPrefix)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			a.logf("[SVC] 播放反代停止 %v", err)
+	for _, j := range jobs {
+		httpSrv := &http.Server{
+			Addr:              fmt.Sprintf("%s:%d", cfg.HTTP.Host, j.port),
+			Handler:           a.proxyHandler(cfg, j.srv),
+			ReadHeaderTimeout: 10 * time.Second,
 		}
-	}(srv, httpSrv)
+		a.proxyMu.Lock()
+		a.proxySrvs[j.srv.Name] = httpSrv
+		a.proxyMu.Unlock()
+
+		srv, port := j.srv, j.port
+		go func() {
+			a.logf("[SVC] 播放反代已启动 ::%d → %s（服务器 %s，strm 前缀 %s）", port, srv.URL, srv.Name, srv.StrmPrefix)
+			if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				a.logf("[SVC] 播放反代停止（%s）%v", srv.Name, err)
+			}
+		}()
+	}
 }
 
 // ---------------------------------------------------------------- 应用状态

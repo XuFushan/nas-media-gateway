@@ -33,6 +33,8 @@ type EmbyServer struct {
 	Enabled bool   `json:"enabled"`
 	// StrmPrefix 是 Emby 那边看到的 strm 目录前缀，比如 /mnt/strm
 	StrmPrefix string `json:"strm_prefix"`
+	// ProxyPort 这台服务器专用反代端口；0 = 使用全局 emby_proxy.port
+	ProxyPort int `json:"proxy_port,omitempty"`
 }
 
 // CookieEntry 一条网盘凭据。Value 只存在于配置文件里，任何 API 都不会返回它。

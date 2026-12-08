@@ -603,7 +603,7 @@
       <section class="panel">
         <div class="phead">
           <h2>媒体服务器</h2>
-          <span class="sub">反代端口 <b id="proxyPortTag">18096</b>（所有服务器共用）· 生成完成后自动通知刷新</span>
+          <span class="sub">生成完成后自动通知刷新</span>
         </div>
         <div class="pbody">
           <div id="embyList"></div>
@@ -929,6 +929,7 @@ function askConfirm(msg, title){
 
 // ---------------- 工具：Emby 媒体库封面 ----------------
 let coverOpts = null;
+let coverConfigs = {};
 
 function coverLibChips(){
   return Array.from(document.querySelectorAll('#coverLibs .chip'));
@@ -962,28 +963,43 @@ async function coverOpen(){
   try {
     const d = await api('/api/tools/cover/options');
     coverOpts = d;
+    coverConfigs = d.configs || {};
     const sel = $('coverServer');
     sel.innerHTML = '';
     (d.servers || []).forEach(n => {
       const o = document.createElement('option');
       o.value = n; o.textContent = n; sel.appendChild(o);
     });
-    if (d.config && d.config.server) sel.value = d.config.server;
-    renderCoverLibs(d.libraries || [], (d.config && d.config.libraries) || []);
-    $('coverStyle').value = (d.config && d.config.style) || 'wall';
-    updateCoverSample();
-    $('coverSchedMode').value = (d.config && d.config.sched_mode) || 'off';
-    $('coverSchedAt').value = (d.config && d.config.sched_at) || '04:00';
-    $('coverSchedWeekday').value = (d.config && d.config.sched_weekday != null) ? d.config.sched_weekday : 1;
-    $('coverSchedHours').value = (d.config && d.config.sched_every_hours) || 24;
-    updateCoverSchedRows();
-    $('coverSort').value = (d.config && d.config.sort) || 'DateCreated';
-
-    sel.onchange = () => coverLoadLibraries(sel.value);
+    const cur = d.server || (d.servers || [])[0] || '';
+    if (cur) sel.value = cur;
+    sel.onchange = () => { setDirty(true); coverApplyServer(sel.value); };
+    await coverApplyServer(cur, d.libraries);
   } catch (e) {
     $('coverRes').innerHTML = '<span style="color:var(--err)">读取失败：' + e.message + '</span>';
   }
 }
+
+// 切换服务器时，加载这台服务器自己的封面配置
+async function coverApplyServer(name, preloadLibs){
+  const sc = (coverConfigs && coverConfigs[name]) || {};
+  $('coverStyle').value = sc.style || 'wall';
+  updateCoverSample();
+  $('coverSort').value = sc.sort || 'DateCreated';
+  $('coverSchedMode').value = sc.sched_mode || 'off';
+  $('coverSchedAt').value = sc.sched_at || '04:00';
+  $('coverSchedWeekday').value = (sc.sched_weekday != null) ? sc.sched_weekday : 1;
+  $('coverSchedHours').value = sc.sched_every_hours || 24;
+  updateCoverSchedRows();
+  let libs = preloadLibs;
+  if (!libs) {
+    try {
+      const r = await api('/api/tools/cover/libraries?server=' + encodeURIComponent(name));
+      libs = r.libraries || [];
+    } catch (e) { libs = []; }
+  }
+  renderCoverLibs(libs, sc.libraries || []);
+}
+
 async function coverSave(){
   const body = {
     server: $('coverServer').value,
@@ -1001,7 +1017,8 @@ async function coverSave(){
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
     });
     if (!r.ok) throw new Error(r.error || '保存失败');
-    toast('配置已保存', 'ok');
+    coverConfigs[body.server] = Object.assign({}, coverConfigs[body.server] || {}, body);
+    toast('配置已保存（' + body.server + '）', 'ok');
   } catch (e) { toast('保存失败：' + e.message, 'err'); }
 }
 async function coverRun(){
@@ -1274,7 +1291,10 @@ async function loadConfig(){
     }));
     renderCookies();
     renderOne('activeCookie', c.active_cookie);
+    if (c.proxy_port) globalProxyPort = c.proxy_port;
     $('public_base').value = c.public_base || '';
+    const pb = $('public_base');
+    if (pb) pb.placeholder = 'http://' + location.hostname + ':' + (location.port || '9527');
     $('root_cid').value = c.root_cid || '0';
     // 统一成 /A/B 形式（兼容旧配置里 "A / B" 或 "根目录" 的写法）
     rootNameCache = (c.root_name || '').replace(/\s*\/\s*/g, '/').trim();
@@ -1668,7 +1688,7 @@ function renderOne(id, current){
     ? cookieList.filter(c => c.type !== '115open')
     : cookieList;
   if (!list.length){
-    s.innerHTML = '<option value="">（没有可用的网页 Cookie）</option>';
+    s.innerHTML = '<option value=""></option>';
     s.value = '';
     s.onchange = () => setDirty(true);
     return;
@@ -1727,6 +1747,7 @@ $('btnAddOpen').onclick = () => {
 };
 /* ---------- Emby 服务器列表 ---------- */
 let embyList = [];
+let globalProxyPort = 18096;
 
 function updateEmbyCount(){
   const on = embyList.filter(s => s.enabled).length;
@@ -1769,6 +1790,10 @@ function renderEmby(){
           <input type="text" class="em-prefix" placeholder="/mnt/strm">
         </div>
         <div class="field">
+          <label>反代端口</label>
+          <input type="number" class="em-port" min="0" max="65535" placeholder="全局端口">
+        </div>
+        <div class="field">
           <label>启用</label>
           <div class="seg em-seg">
             <button type="button" data-v="false">否</button>
@@ -1787,6 +1812,9 @@ function renderEmby(){
       setDirty(true);
     };
     el.querySelector('.em-prefix').value = s.strm_prefix || '/mnt/strm';
+    const portIn = el.querySelector('.em-port');
+    portIn.value = s.proxy_port ? String(s.proxy_port) : '';
+    portIn.placeholder = '默认 ' + globalProxyPort;
 
     const pill = el.querySelector('.pill');
     const paintPill = () => {
@@ -1858,7 +1886,8 @@ function collectEmby(){
       api_key: k,
       enabled: !!st.enabled,
 
-      strm_prefix: el.querySelector('.em-prefix').value.trim() || '/mnt/strm'
+      strm_prefix: el.querySelector('.em-prefix').value.trim() || '/mnt/strm',
+      proxy_port: parseInt(el.querySelector('.em-port').value || '0', 10) || 0
     };
   });
 }

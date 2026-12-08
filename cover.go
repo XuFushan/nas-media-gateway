@@ -33,18 +33,20 @@ var coverSerifBoldBytes []byte
 // ---------------------------------------------------------------- 配置
 
 type CoverConfig struct {
-	Server       string   `json:"server"`
-	Libraries    []string `json:"libraries"`
-	Sort         string   `json:"sort"`     // DateCreated | SortName
-	Style        string   `json:"style"`    // wall | text
-	Schedule     string   `json:"schedule"` // 兼容旧字段 off | daily
-	SchedMode    string   `json:"sched_mode"`
-	SchedAt      string   `json:"sched_at"`
-	SchedWeekday int      `json:"sched_weekday"`
-	SchedHours   int      `json:"sched_every_hours"`
-	NextRun      string   `json:"next_run"`
-	Items        int      `json:"items"`
-	LastRun      string   `json:"last_run"`
+	Server string `json:"server"`
+	// ServerConfigs 每台 Emby 服务器独立一套封面配置（媒体库/样式/排序/定时）
+	ServerConfigs map[string]*CoverConfig `json:"server_configs,omitempty"`
+	Libraries     []string                `json:"libraries"`
+	Sort          string                  `json:"sort"`     // DateCreated | SortName
+	Style         string                  `json:"style"`    // wall | text
+	Schedule      string                  `json:"schedule"` // 兼容旧字段 off | daily
+	SchedMode     string                  `json:"sched_mode"`
+	SchedAt       string                  `json:"sched_at"`
+	SchedWeekday  int                     `json:"sched_weekday"`
+	SchedHours    int                     `json:"sched_every_hours"`
+	NextRun       string                  `json:"next_run"`
+	Items         int                     `json:"items"`
+	LastRun       string                  `json:"last_run"`
 }
 
 func (a *App) coverCfgPath() string {
@@ -86,7 +88,62 @@ func (a *App) loadCoverConfig() CoverConfig {
 	if c.SchedHours < 1 {
 		c.SchedHours = 24
 	}
+	// 多服务器：把旧的单服务器配置迁移成 map，并逐项补默认值
+	if c.ServerConfigs == nil {
+		c.ServerConfigs = map[string]*CoverConfig{}
+	}
+	if len(c.ServerConfigs) == 0 && c.Server != "" {
+		cp := c
+		cp.ServerConfigs = nil
+		c.ServerConfigs[c.Server] = &cp
+	}
+	for name, sc := range c.ServerConfigs {
+		if sc == nil {
+			sc = &CoverConfig{}
+		}
+		sc.Server = name
+		if sc.Items < 4 || sc.Items > 24 {
+			sc.Items = 16
+		}
+		if sc.Sort == "" {
+			sc.Sort = "DateCreated"
+		}
+		if sc.Style != "text" {
+			sc.Style = "wall"
+		}
+		if sc.SchedMode == "" {
+			if sc.Schedule == "daily" {
+				sc.SchedMode = "daily"
+			} else {
+				sc.SchedMode = "off"
+			}
+		}
+		if sc.SchedMode != "daily" && sc.SchedMode != "weekly" && sc.SchedMode != "interval" {
+			sc.SchedMode = "off"
+		}
+		if sc.SchedAt == "" {
+			sc.SchedAt = "04:00"
+		}
+		if sc.SchedWeekday < 0 || sc.SchedWeekday > 7 {
+			sc.SchedWeekday = 1
+		}
+		if sc.SchedHours < 1 {
+			sc.SchedHours = 24
+		}
+		c.ServerConfigs[name] = sc
+	}
 	return c
+}
+
+// forServer 取某台服务器的配置；没有就返回一份默认配置
+func (c *CoverConfig) forServer(name string) *CoverConfig {
+	if c.ServerConfigs != nil {
+		if sc, ok := c.ServerConfigs[name]; ok && sc != nil {
+			return sc
+		}
+	}
+	return &CoverConfig{Server: name, Sort: "DateCreated", Style: "wall", Items: 16,
+		Schedule: "off", SchedMode: "off", SchedAt: "04:00", SchedWeekday: 1, SchedHours: 24}
 }
 
 func (a *App) saveCoverConfig(c CoverConfig) error {
@@ -1218,8 +1275,25 @@ func (a *App) handleCoverOptions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cc := a.loadCoverConfig()
+	sel := strings.TrimSpace(r.URL.Query().Get("server"))
+	if sel == "" {
+		sel = cc.Server
+	}
+	if len(servers) > 0 {
+		valid := false
+		for _, n := range servers {
+			if n == sel {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			sel = servers[0]
+		}
+	}
+	sc := cc.forServer(sel)
 	var libs []coverLibrary
-	if srv, ok := a.pickEmbyServer(cc.Server); ok {
+	if srv, ok := a.pickEmbyServer(sel); ok {
 		if l, err := embyLibraries(srv); err == nil {
 			libs = l
 		}
@@ -1227,7 +1301,9 @@ func (a *App) handleCoverOptions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
 		"servers":   servers,
 		"libraries": libs,
-		"config":    cc,
+		"config":    sc,
+		"configs":   cc.ServerConfigs,
+		"server":    sel,
 	})
 }
 
@@ -1250,6 +1326,11 @@ func (a *App) handleCoverSave(w http.ResponseWriter, r *http.Request) {
 	var c CoverConfig
 	if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
 		writeJSON(w, map[string]any{"ok": false, "error": "参数错误"})
+		return
+	}
+	c.Server = strings.TrimSpace(c.Server)
+	if c.Server == "" {
+		writeJSON(w, map[string]any{"ok": false, "error": "缺少服务器名"})
 		return
 	}
 	if c.Items < 4 || c.Items > 24 {
@@ -1283,19 +1364,37 @@ func (a *App) handleCoverSave(w http.ResponseWriter, r *http.Request) {
 	if c.SchedHours < 1 {
 		c.SchedHours = 24
 	}
-	c.LastRun = a.loadCoverConfig().LastRun
+
+	cc := a.loadCoverConfig()
+	old := cc.forServer(c.Server)
+	c.LastRun = old.LastRun
 	if c.SchedMode == "off" {
 		c.NextRun = ""
 	} else {
 		spec := ScheduleSpec{Mode: c.SchedMode, At: c.SchedAt, Weekday: c.SchedWeekday, EveryHours: c.SchedHours}
 		c.NextRun = nextScheduledAt(spec).Format(time.RFC3339)
 	}
-	if err := a.saveCoverConfig(c); err != nil {
+	c.ServerConfigs = nil
+	cc.ServerConfigs[c.Server] = &c
+	// 兼容旧字段：顶层保存最近一次保存的配置
+	cc.Server = c.Server
+	cc.Libraries = c.Libraries
+	cc.Sort = c.Sort
+	cc.Style = c.Style
+	cc.Schedule = c.Schedule
+	cc.SchedMode = c.SchedMode
+	cc.SchedAt = c.SchedAt
+	cc.SchedWeekday = c.SchedWeekday
+	cc.SchedHours = c.SchedHours
+	cc.NextRun = c.NextRun
+	cc.Items = c.Items
+	cc.LastRun = c.LastRun
+	if err := a.saveCoverConfig(cc); err != nil {
 		writeJSON(w, map[string]any{"ok": false, "error": err.Error()})
 		return
 	}
 	a.logf("[COVER] 配置已保存｜服务器 %s｜媒体库 %d 个｜排序 %s｜定时 %s",
-		c.Server, len(c.Libraries), c.Sort, c.Schedule)
+		c.Server, len(c.Libraries), c.Sort, c.SchedMode)
 	writeJSON(w, map[string]any{"ok": true})
 }
 
@@ -1310,6 +1409,17 @@ func (a *App) handleCoverGenerate(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, map[string]any{"ok": false, "error": "参数错误"})
 		return
+	}
+	if len(req.Libraries) == 0 {
+		cc0 := a.loadCoverConfig()
+		sc := cc0.forServer(req.Server)
+		req.Libraries = sc.Libraries
+		if req.Style == "" {
+			req.Style = sc.Style
+		}
+		if req.Sort == "" {
+			req.Sort = sc.Sort
+		}
 	}
 	a.coverMu.Lock()
 	if a.coverRunning {
@@ -1381,7 +1491,7 @@ func (a *App) handleCoverPreview(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
-// coverLoop 每天定时重生成（可选）
+// coverLoop 每台服务器按自己的定时配置重生成封面
 func (a *App) coverLoop(stop <-chan struct{}) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
@@ -1389,49 +1499,60 @@ func (a *App) coverLoop(stop <-chan struct{}) {
 		select {
 		case <-t.C:
 			cc := a.loadCoverConfig()
-			if cc.SchedMode == "off" || cc.Server == "" {
+			if len(cc.ServerConfigs) == 0 {
 				continue
 			}
-			spec := ScheduleSpec{Mode: cc.SchedMode, At: cc.SchedAt, Weekday: cc.SchedWeekday, EveryHours: cc.SchedHours}
-			if cc.NextRun == "" {
-				cc.NextRun = nextScheduledAt(spec).Format(time.RFC3339)
-				_ = a.saveCoverConfig(cc)
-				continue
-			}
-			nr, err := time.Parse(time.RFC3339, cc.NextRun)
-			if err != nil || time.Now().Before(nr) {
-				continue
-			}
-			srv, ok := a.pickEmbyServer(cc.Server)
-			if !ok {
-				continue
-			}
-			a.coverMu.Lock()
-			if a.coverRunning {
-				a.coverMu.Unlock()
-				continue
-			}
-			a.coverRunning = true
-			a.coverMu.Unlock()
-			results, gerr := a.runCoverGenerate(srv, cc.Libraries, cc.Sort, cc.Items, cc.Style)
-			a.coverMu.Lock()
-			a.coverRunning = false
-			a.coverMu.Unlock()
-
-			cc.LastRun = time.Now().Format(time.RFC3339)
-			cc.NextRun = nextScheduledAt(spec).Format(time.RFC3339)
-			_ = a.saveCoverConfig(cc)
-			if gerr != nil {
-				a.logf("[COVER] 定时生成失败｜%v", gerr)
-				continue
-			}
-			okN := 0
-			for _, r := range results {
-				if r.OK {
-					okN++
+			changed := false
+			for name, sc := range cc.ServerConfigs {
+				if sc == nil || sc.SchedMode == "off" || sc.SchedMode == "" {
+					continue
 				}
+				spec := ScheduleSpec{Mode: sc.SchedMode, At: sc.SchedAt, Weekday: sc.SchedWeekday, EveryHours: sc.SchedHours}
+				if sc.NextRun == "" {
+					sc.NextRun = nextScheduledAt(spec).Format(time.RFC3339)
+					changed = true
+					continue
+				}
+				nr, err := time.Parse(time.RFC3339, sc.NextRun)
+				if err != nil || time.Now().Before(nr) {
+					continue
+				}
+				srv, ok := a.pickEmbyServer(name)
+				if !ok {
+					continue
+				}
+				a.coverMu.Lock()
+				if a.coverRunning {
+					a.coverMu.Unlock()
+					continue
+				}
+				a.coverRunning = true
+				a.coverMu.Unlock()
+
+				results, gerr := a.runCoverGenerate(srv, sc.Libraries, sc.Sort, sc.Items, sc.Style)
+
+				a.coverMu.Lock()
+				a.coverRunning = false
+				a.coverMu.Unlock()
+
+				sc.LastRun = time.Now().Format(time.RFC3339)
+				sc.NextRun = nextScheduledAt(spec).Format(time.RFC3339)
+				changed = true
+				if gerr != nil {
+					a.logf("[COVER] 定时生成失败｜%s｜%v", name, gerr)
+					continue
+				}
+				okN := 0
+				for _, r := range results {
+					if r.OK {
+						okN++
+					}
+				}
+				a.logf("[COVER] 定时生成完成｜%s｜成功 %d｜共 %d", name, okN, len(results))
 			}
-			a.logf("[COVER] 定时生成完成｜成功 %d｜共 %d", okN, len(results))
+			if changed {
+				_ = a.saveCoverConfig(cc)
+			}
 		case <-stop:
 			return
 		}
