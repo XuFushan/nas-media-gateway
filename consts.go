@@ -16,7 +16,7 @@ const defaultUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 
 const defaultUAOpen = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
 	"(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
-const appVersion = "2.0.0-alpha.57"
+const appVersion = "2.0.0-alpha.58"
 
 const (
 	// tokenRefreshAhead 提前多久刷新 access_token（秒）

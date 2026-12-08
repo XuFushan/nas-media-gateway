@@ -254,32 +254,6 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 开放平台 Token：保存前先验证它是不是 refresh_token。
-	// access_token 约 2 小时过期，用户很容易粘错，提前拒绝比事后 401 更好。
-	if raw, ok := in["cookies"].([]any); ok {
-		for _, v := range raw {
-			m, ok := v.(map[string]any)
-			if !ok {
-				continue
-			}
-			typ, _ := m["type"].(string)
-			val, _ := m["value"].(string)
-			val = strings.TrimSpace(val)
-			if typ != "115open" || val == "" || isMaskValue(val) {
-				continue
-			}
-			if _, _, _, err := refreshOpenToken(val); err != nil {
-				if te, ok := err.(*tokenRefreshError); ok && te.Fatal {
-					http.Error(w, "开放平台 Token 无效："+err.Error()+"（这可能是 access_token，请填 refresh_token）", http.StatusBadRequest)
-					return
-				}
-				// 频控/网络问题不阻断保存，只记一条日志
-				a.logf("[CFG] 开放平台 Token 暂时无法校验（%v），已放行", err)
-			}
-			break
-		}
-	}
-
 	// 登录设置（方案 B）：先在锁外完成校验和 PBKDF2（约 0.5 秒，不能占着写锁），
 	// 再进锁落值。校验失败直接 400，内存配置一个字都不改。
 	// 账号置空 = 关闭登录（保留一条手动回退的路）；密码置空 = 不改密码。

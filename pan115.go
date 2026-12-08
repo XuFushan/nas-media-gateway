@@ -279,9 +279,9 @@ func (a *App) ensureOpenToken(want string) string {
 			return cached
 		}
 
-		// 连缓存都没有，只能退回把凭据当静态 token 用（兼容用户直接填 access_token）
-		a.logf("[AUTH] 续期失败 按静态 token 使用｜%v", err)
-		return val
+		// 连缓存都没有：不要把 refresh_token 当 access_token 用，直接返回空
+		a.logf("[AUTH] 续期失败 无可用 access_token｜%v", err)
+		return ""
 	}
 
 	a.mu.Lock()

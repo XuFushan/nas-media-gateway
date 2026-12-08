@@ -27,6 +27,12 @@
 
 ### 最近更新
 
+**2.0.0-alpha.58**
+
+- **重要修复**：取消保存时对开放平台 Token 的“刷新校验”——该校验会轮换 refresh_token，但旧实现没有保存新值，导致刚填的 token 立刻失效
+- refresh 失败时不再把 refresh_token 当 access_token 使用，避免误导性 401
+- 刷新成功后仍会保存 115 轮换后的新 refresh_token
+
 **2.0.0-alpha.57**
 
 - 播放/凭据检测遇到 `access_token 校验失败` 时自动强刷一次并重试
