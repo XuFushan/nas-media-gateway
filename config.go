@@ -527,7 +527,7 @@ func (c *Config) genCookieName() string {
 			return e.Name
 		}
 	}
-	return c.ActiveCookie
+	return ""
 }
 
 // ---------------------------------------------------------------- 配置加密

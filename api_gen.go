@@ -85,6 +85,9 @@ func (a *App) runGenerate(start time.Time) (GenStat, error) {
 	if strings.TrimSpace(cfg.Strm.OutDir) == "" {
 		return GenStat{}, fmt.Errorf("还没有设置本地保存路径，请先在「生成设置」里选择保存目录")
 	}
+	if cfg.genCookieName() == "" {
+		return GenStat{}, fmt.Errorf("还没有可用的 115 网页 Cookie 凭据（开放平台令牌只能用于播放）")
+	}
 	rootName := nonEmpty(cfg.Strm.RootName, "/")
 	mode := "目录树"
 	if !strings.EqualFold(cfg.Strm.PlayMode, "path") {

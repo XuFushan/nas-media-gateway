@@ -265,7 +265,10 @@ func (a *App) incrementalSync(cfg *Config) (GenStat, error) {
 	if strings.TrimSpace(cfg.Strm.OutDir) == "" {
 		return stat, fmt.Errorf("还没有设置本地保存路径，跳过实时监控")
 	}
-	cli := newC115ByName(cfg, activeCredName(cfg))
+	if cfg.genCookieName() == "" {
+		return stat, fmt.Errorf("还没有可用的 115 网页 Cookie 凭据，跳过实时监控")
+	}
+	cli := newC115ByName(cfg, cfg.genCookieName())
 	if cli.Cookie == "" {
 		return stat, fmt.Errorf("没有网页版 cookie，无法读取操作事件")
 	}

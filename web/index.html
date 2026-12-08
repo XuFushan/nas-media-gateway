@@ -1513,6 +1513,10 @@ const CK_APIS = [
 function renderCookies(){
   const box = $('cookieList');
   box.innerHTML = '';
+  if (!cookieList.length){
+    box.innerHTML = '<div class="hint" style="padding:12px">还没有凭据。生成 strm 需要「115 网页 Cookie」；开放平台令牌只能用于播放。</div>';
+    return;
+  }
   cookieList.forEach((c, i) => {
     const el = document.createElement('div');
     el.className = 'ck-card';
@@ -1639,11 +1643,15 @@ function renderCookies(){
       } catch (e) { toast('读取失败：' + e.message, 'err'); }
     };
 
-    sel.onchange = () => { setDirty(true); };
+    sel.onchange = () => {
+      c.client = sel.value;
+      c.type = '115' + sel.value;
+      setDirty(true);
+      renderActiveSelect();
+    };
     upd();
 
     el.querySelector('.ck-del').onclick = () => {
-      if (cookieList.length <= 1){ toast('至少保留一条凭据', 'err'); return; }
       cookieList.splice(i, 1);
       renderCookies();
       renderActiveSelect();
@@ -1655,14 +1663,21 @@ function renderCookies(){
 function renderOne(id, current){
   const s = $(id);
   const cur = current || s.value;
-  // 生成用的下拉只列 cookie 类型；开放平台只用于播放，不做目录遍历
+  // 生成用的下拉只列网页 Cookie；开放平台只用于播放，不做目录遍历
   const list = (id === 'activeCookie')
     ? cookieList.filter(c => c.type !== '115open')
     : cookieList;
-  s.innerHTML = (list.length ? list : cookieList)
+  if (!list.length){
+    s.innerHTML = '<option value="">（没有可用的网页 Cookie）</option>';
+    s.value = '';
+    s.onchange = () => setDirty(true);
+    return;
+  }
+  s.innerHTML = list
     .map(c => `<option value="${c.name}">${c.name}${c.set ? '' : '（空）'}</option>`)
     .join('');
-  if (cur && cookieList.some(c => c.name === cur)) s.value = cur;
+  if (cur && list.some(c => c.name === cur)) s.value = cur;
+  else s.value = list[0].name;
   s.onchange = () => setDirty(true);
 }
 

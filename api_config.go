@@ -387,12 +387,17 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 			}
 			next = append(next, CookieEntry{Name: name, Type: typ, Client: client, Value: val})
 		}
-		if len(next) > 0 {
-			cfg.Cookies = next
+		cfg.Cookies = next
+		if len(next) == 0 {
+			// 允许删光所有凭据（全新状态）
+			cfg.ActiveCookie = ""
 		}
 	}
 	if v := get("active_cookie"); v != "" {
 		cfg.ActiveCookie = v
+	}
+	if len(cfg.Cookies) == 0 {
+		cfg.ActiveCookie = ""
 	}
 	if cfg.cookieByName(cfg.ActiveCookie) == nil && len(cfg.Cookies) > 0 {
 		cfg.ActiveCookie = cfg.Cookies[0].Name
