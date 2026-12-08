@@ -1166,6 +1166,10 @@ func (a *App) runCoverGenerate(srv EmbyServer, libIDs []string, sortBy string, i
 	_ = os.MkdirAll(dir, 0o755)
 
 	var out []coverResult
+	fail := func(res coverResult) []coverResult {
+		a.logf("[COVER] 生成失败｜%s｜%v", res.LibraryName, res.Error)
+		return append(out, res)
+	}
 	for _, id := range libIDs {
 		lib, ok := byID[id]
 		if !ok {
@@ -1183,7 +1187,7 @@ func (a *App) runCoverGenerate(srv EmbyServer, libIDs []string, sortBy string, i
 		its, err := embyRecentItems(srv, uid, id, sortBy, items, include)
 		if err != nil {
 			res.Error = err.Error()
-			out = append(out, res)
+			out = fail(res)
 			continue
 		}
 		// 先筛出有封面的条目，真正下载在渲染时按需进行
@@ -1200,7 +1204,7 @@ func (a *App) runCoverGenerate(srv EmbyServer, libIDs []string, sortBy string, i
 		res.Items = len(ids)
 		if len(ids) == 0 {
 			res.Error = "没有可用封面"
-			out = append(out, res)
+			out = fail(res)
 			continue
 		}
 		label := "MOVIES"
@@ -1216,24 +1220,25 @@ func (a *App) runCoverGenerate(srv EmbyServer, libIDs []string, sortBy string, i
 		pngBytes, err := buildCover(style, lib.Name, label, len(ids), load)
 		if err != nil {
 			res.Error = err.Error()
-			out = append(out, res)
+			out = fail(res)
 			continue
 		}
 		res.Bytes = len(pngBytes)
 		file := filepath.Join(dir, id+".png")
 		if err := os.WriteFile(file, pngBytes, 0o644); err != nil {
 			res.Error = "写预览失败: " + err.Error()
-			out = append(out, res)
+			out = fail(res)
 			continue
 		}
 		res.Preview = "/api/tools/cover/preview?lib=" + url.QueryEscape(id) + "&v=" + fmt.Sprint(time.Now().Unix())
 		if err := uploadCover(srv, id, pngBytes); err != nil {
 			res.Error = "上传失败: " + err.Error()
-			out = append(out, res)
+			out = fail(res)
 			continue
 		}
 		res.OK = true
 		out = append(out, res)
+		a.logf("[COVER] 已生成并应用｜%s｜%d 张封面｜%d KB", res.LibraryName, res.Items, res.Bytes/1024)
 	}
 	return out, nil
 }
@@ -1450,9 +1455,6 @@ func (a *App) handleCoverGenerate(w http.ResponseWriter, r *http.Request) {
 	for _, r := range results {
 		if r.OK {
 			okN++
-			a.logf("[COVER] 已生成并应用｜%s｜%d 张封面｜%d KB", r.LibraryName, r.Items, r.Bytes/1024)
-		} else {
-			a.logf("[COVER] 生成失败｜%s｜%v", r.LibraryName, r.Error)
 		}
 	}
 	// 记录最近一次运行时间

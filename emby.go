@@ -470,25 +470,6 @@ func (a *App) forceDirectPlaybackInfo(w http.ResponseWriter, r *http.Request, cf
 	if name == "" {
 		name = itemID
 	}
-	// 点播瞬间就记「开始播放」：会话事件要等客户端缓冲完才上报，
-	// 4K 原盘动辄 10 秒以上，用户会觉得日志「反应慢」。
-	if a.markPlayStart(itemID, clientIP(r), 12*time.Second) {
-		desc := a.lookupDeviceBy(strings.TrimSpace(requestToken(r)), clientIP(r))
-		if desc == "" {
-			desc = a.deviceFromEmby(srv, itemID, clientIP(r))
-			if desc != "" {
-				a.rememberItemDevice(itemID, desc)
-				a.rememberIPDevice(clientIP(r), desc)
-				a.rememberTokenDevice(requestToken(r), desc)
-			}
-		}
-		if desc == "" {
-			desc = clientDesc(r)
-		} else {
-			desc = desc + " · " + clientIP(r)
-		}
-		a.logf("[PLAY] 开始播放 %s｜%s", name, desc)
-	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Content-Length", strconv.Itoa(len(out)))
 	w.WriteHeader(resp.StatusCode)

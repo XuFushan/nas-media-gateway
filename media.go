@@ -38,6 +38,20 @@ func (a *App) serveStrm302(w http.ResponseWriter, r *http.Request, cfg *Config, 
 		a.logf("[DBG] 反代 302 %s｜%s", filepath.Base(local), clientDesc(r))
 	}
 	setRedirectHeaders(w)
+	// 只有真正下发 302（播放器拿到直链）才记“开始播放”
+	if a.markPlayStart(id, clientIP(r), 30*time.Second) {
+		name := a.nameByItemID(srv, requestToken(r), id)
+		if name == "" {
+			name = id
+		}
+		desc := a.lookupDeviceBy(strings.TrimSpace(requestToken(r)), clientIP(r))
+		if desc == "" {
+			desc = clientDesc(r)
+		} else {
+			desc = desc + " · " + clientIP(r)
+		}
+		a.logf("[PLAY] 开始播放 %s｜%s｜302 直链", name, desc)
+	}
 	http.Redirect(w, r, u, http.StatusFound)
 	return true
 }
