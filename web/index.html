@@ -1945,10 +1945,11 @@ $('localClose').onclick = () => $('localModal').classList.remove('on');
 $('localModal').onclick = e => { if (e.target === $('localModal')) $('localModal').classList.remove('on'); };
 
 $('localUp').onclick = () => {
-  if (localPath === LOCAL_ROOT) return;
-  const p = localPath.replace(/\/[^/]+$/, '');
-  localPath = (p && p.startsWith(LOCAL_ROOT)) ? p : LOCAL_ROOT;
-  loadLocal(localPath);
+  // 可以一路返回根目录 /
+  const cur = (localPath || '/').replace(/\/+$/, '') || '/';
+  if (cur === '/') return;
+  const parent = cur.replace(/\/[^/]+$/, '') || '/';
+  loadLocal(parent);
 };
 
 $('localChoose').onclick = () => {

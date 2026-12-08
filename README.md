@@ -23,9 +23,13 @@
 
 ## 版本
 
-当前 **`2.0.0-alpha.45`**，以 `consts.go` 的 `appVersion` 为准（`/api/status` 的 `version` 与页面左下角一致）。
+当前 **`2.0.0-alpha.46`**，以 `consts.go` 的 `appVersion` 为准（`/api/status` 的 `version` 与页面左下角一致）。
 
 ### 最近更新
+
+**2.0.0-alpha.46**
+
+- 修复本地目录选择器无法返回根目录 `/` 的问题：「上一级」现在可以一路退到 `/`
 
 **2.0.0-alpha.45**
 
