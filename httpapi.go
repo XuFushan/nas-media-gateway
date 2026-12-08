@@ -23,6 +23,9 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("/login", a.handleLogin)
 	mux.HandleFunc("/logout", a.handleLogout)
 	mux.HandleFunc("/play/", a.handlePlay)
+	// 路径型播放：/p/<hash> 与 /api/strm/<凭据>/<路径>，与 /play 同等地位
+	mux.HandleFunc("/p/", a.handlePathPlay)
+	mux.HandleFunc("/api/strm/", a.handleStrmPath)
 	// 安全页：封禁列表与手动解封
 	mux.HandleFunc("/api/security/bans", a.handleBanList)
 	mux.HandleFunc("/api/security/unban", a.handleUnban)
@@ -47,8 +50,34 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("/api/probe", a.handleProbe)
 	mux.HandleFunc("/api/selftest/play", a.handlePlaySelfTest)
 	mux.HandleFunc("/api/gen", a.handleGen)
+	// 目录树导出（规则 1 的入口）与凭据健康检测
+	mux.HandleFunc("/api/tree/export", a.handleTreeExport)
+	mux.HandleFunc("/api/creds/health", a.handleCredHealth)
+	mux.HandleFunc("/api/watch/run", a.handleWatchRun)
+	// 工具：Emby 媒体库封面生成
+	mux.HandleFunc("/api/tools/cover/options", a.handleCoverOptions)
+	mux.HandleFunc("/api/tools/cover/libraries", a.handleCoverLibraries)
+	mux.HandleFunc("/api/tools/cover/save", a.handleCoverSave)
+	mux.HandleFunc("/api/tools/cover/generate", a.handleCoverGenerate)
+	mux.HandleFunc("/api/tools/cover/preview", a.handleCoverPreview)
 	// 鉴权放在最外层：登录页 / BasicAuth / 封禁统一在这里判定
-	return a.authGuard(mux)
+	return a.authGuard(a.withAccessLog(mux))
+}
+
+// withAccessLog 访问日志：只在「排障模式」（日志-请求）开启时记录。
+// 不包装 ResponseWriter，避免破坏反代的流式转发（Flush/Hijack）。
+func (a *App) withAccessLog(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cfg := a.snapshot()
+		if !cfg.Log.Requests {
+			next.ServeHTTP(w, r)
+			return
+		}
+		start := time.Now()
+		next.ServeHTTP(w, r)
+		a.logf("[HTTP] %s %s %dms｜%s", r.Method, r.URL.Path,
+			time.Since(start).Milliseconds(), clientIP(r))
+	})
 }
 
 // ---------------------------------------------------------------- 工具

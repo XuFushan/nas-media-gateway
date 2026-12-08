@@ -29,5 +29,5 @@ services:
       - /vol1/1000/media/strm:/strm
       # 只读挂载宿主根，用于设备状态（磁盘/CPU/网卡）
       - /:/host:ro
-    mem_limit: 128m
+    mem_limit: 1024m
     pids_limit: 64

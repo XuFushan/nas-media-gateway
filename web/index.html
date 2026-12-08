@@ -18,6 +18,30 @@
        font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
   .app{display:flex;min-height:100vh}
 
+  /* ---------- 工具页 ---------- */
+  .tools-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:14px}
+  .tool-card{position:relative;display:flex;gap:14px;align-items:flex-start;padding:18px;border-radius:14px;
+    border:1px solid var(--line);background:linear-gradient(135deg,#3a2f52,#241f36)}
+  .tool-card.muted{opacity:.55;background:var(--panel)}
+  .tool-card .tc-icon{width:52px;height:52px;border-radius:14px;background:rgba(255,255,255,.09);
+    display:flex;align-items:center;justify-content:center;font-size:24px;flex:none}
+  .tool-card .tc-icon-img{width:56px;height:56px;border-radius:50%;object-fit:cover;flex:none;
+    border:2px solid rgba(255,255,255,.14)}
+  .cover-sample{width:100%;max-width:170px;border-radius:10px;border:1px solid var(--line);margin:8px 0 2px;display:block}
+  #coverModal .field{padding:6px 0}
+  .field input[type=time],.field input[type=number],.field input[type=time]{background:var(--bg) !important;color:var(--fg) !important;border:1px solid var(--line) !important;border-radius:8px;padding:8px 11px;font-size:13px;width:100%;box-sizing:border-box;font-family:inherit;color-scheme:dark;appearance:none;-webkit-appearance:none}
+  input[type=time]::-webkit-calendar-picker-indicator{filter:invert(.75);opacity:.85;cursor:pointer}
+  input[type=number]{appearance:textfield}
+  input[type=number]::-webkit-inner-spin-button{opacity:.35}
+  .tool-card .tc-title{font-size:16px;font-weight:700;margin-bottom:6px}
+  .tool-card .tc-desc{font-size:12.5px;color:#bdb6cc;line-height:1.65}
+  .tool-card .tc-act{margin-top:12px}
+  .chips{display:flex;flex-wrap:wrap;gap:7px;padding:2px 0}
+  .chip{padding:5px 11px;border-radius:999px;border:1px solid var(--line);font-size:12.5px;
+    cursor:pointer;color:var(--dim);background:var(--panel2);user-select:none}
+  .chip.on{background:#1d3b5a;border-color:#2d5f8f;color:#dce8ff}
+  .cover-preview{width:100%;border-radius:10px;border:1px solid var(--line);margin-top:12px;display:block}
+  .cover-res{font-size:12.5px;color:var(--dim);margin-top:10px;line-height:1.8}
   /* ---------- 侧栏 ---------- */
   aside{width:226px;flex:none;background:#13161d;border-right:1px solid var(--line);
         display:flex;flex-direction:column;position:sticky;top:0;height:100vh;padding-bottom:14px}
@@ -176,10 +200,15 @@
   .lmsg{font-size:13px;color:#cfd6e4;line-height:1.55;word-break:break-word;white-space:pre-wrap}
   .lempty{padding:26px 18px;color:var(--dim);font-size:13px;text-align:center}
 
-  .toast{position:fixed;right:22px;bottom:22px;background:var(--panel2);border:1px solid var(--line);
-         border-left:3px solid var(--accent);border-radius:8px;padding:12px 16px;font-size:13px;
-         opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;max-width:420px;z-index:9}
-  .toast.show{opacity:1;transform:none}
+  /* 顶部居中，像主流网站的全局提示（Ant Design message / Vercel toast）：
+     不挡内容视线、不盖住正在操作的控件，长文本自动换行 */
+  .toast{position:fixed;left:50%;top:22px;transform:translate(-50%,-14px) scale(.98);
+         background:var(--panel2);border:1px solid var(--line);
+         border-left:3px solid var(--accent);border-radius:8px;padding:11px 18px;font-size:13px;
+         opacity:0;transition:.22s cubic-bezier(.2,.8,.2,1);pointer-events:none;
+         max-width:min(560px,calc(100vw - 40px));z-index:100;
+         box-shadow:0 12px 36px rgba(0,0,0,.5)}
+  .toast.show{opacity:1;transform:translate(-50%,0) scale(1)}
   .toast.ok{border-left-color:var(--ok)} .toast.err{border-left-color:var(--err)}
 
   .prog{height:4px;background:var(--panel2);border-radius:2px;overflow:hidden;margin-top:14px;display:none}
@@ -260,6 +289,7 @@
   .inputunit{display:flex;align-items:center;gap:10px;grid-column:2;max-width:220px}
   .inputunit input{flex:1;min-width:0}
   .inputunit span{color:var(--dim);font-size:12.5px;white-space:nowrap;flex:none}
+  .unit{color:var(--dim);font-size:12.5px;white-space:nowrap;flex:none}
   /* 分段开关统一按钮宽度，让所有开关左右对齐 */
 
 
@@ -327,11 +357,12 @@
       <a data-view="emby"><span>◈</span>Emby 服务器</a>
       <a data-view="logs"><span>≡</span>日志</a>
       <a data-view="sec"><span>⛨</span>安全</a>
+      <a data-view="tools"><span>⚒</span>工具</a>
       <a href="/manual.html" target="_blank"><span>?</span>使用说明</a>
     </nav>
     <div class="side-foot">
       <a class="logout" id="btnLogout">⇥ 退出登录</a>
-      v2.0.0-alpha.39 · Go 静态编译<br>内存约 5 MB
+      v2.0.0-alpha.43 · Go 静态编译<br>内存约 5 MB
     </div>
   </aside>
 
@@ -496,7 +527,7 @@
             <div class="field wide">
               <label>本地保存路径</label>
               <div class="picker">
-                <input type="text" id="outDir" readonly placeholder="/data/strm">
+                <input type="text" id="outDir" placeholder="/strm（绝对路径，可自定义）">
                 <input type="hidden" id="outDirRaw">
                 <button type="button" id="btnPickLocal">选择目录</button>
               </div>
@@ -529,6 +560,10 @@
               <label>扫描间隔</label>
               <div class="inputunit"><input type="number" id="watchSec" min="60" placeholder="300"><span>秒</span></div>
             </div>
+            <div class="field">
+              <label>日志保留天数</label>
+              <div class="inputunit"><input type="number" id="logDays" min="1" max="365" placeholder="30"><span>天</span></div>
+            </div>
             <div class="field wide">
               <label>定时生成</label>
               <div class="schedrow">
@@ -548,6 +583,7 @@
                   <option value="7">周日</option>
                 </select>
                 <input type="time" id="genAt" value="03:00">
+                <span class="unit">时:分</span>
                 <input type="number" id="genHours" min="1" max="168" value="3">
                 <span class="unit">小时</span>
               </div>
@@ -576,6 +612,26 @@
           </div>
         </div>
       </section>
+    </div>
+
+    <div class="view" id="view-tools">
+      <div class="vhead">
+        <div class="crumb"><b>工具</b></div>
+      </div>
+      <div class="tools-grid">
+        <div class="tool-card">
+          <img class="tc-icon-img" src="/samples/wall.png" alt="封面示例">
+          <div style="flex:1;min-width:0">
+            <div class="tc-title">Emby 封面图生成</div>
+            <div class="tc-desc">抓取媒体库最新入库条目的封面，拼成 1920×1080 的媒体库封面图，并直接应用到 Emby。</div>
+            <div class="tc-act"><button class="primary" id="btnCoverOpen">打开</button></div>
+          </div>
+        </div>
+        <div class="tool-card muted">
+          <div class="tc-icon">＋</div>
+          <div><div class="tc-title">更多工具</div><div class="tc-desc">后续再加入。</div></div>
+        </div>
+      </div>
     </div>
 
     <div class="view" id="view-logs">
@@ -616,7 +672,7 @@
             </div>
             <div class="field">
               <label>会话有效期</label>
-              <input type="number" id="sessionDays" min="1" max="365" value="7">
+              <div class="inputunit"><input type="number" id="sessionDays" min="1" max="365" value="7"><span>天</span></div>
             </div>
             <div class="field">
               <label>信任代理头</label>
@@ -668,6 +724,57 @@
         <button id="localUp">↑ 上一级</button>
         <button class="primary" id="localChoose">选中此目录</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="coverModal">
+  <div class="modal-box" style="width:min(700px,100%);max-height:92vh">
+    <div class="modal-head">
+      <b>Emby 封面图生成</b>
+      <button class="ghost" id="coverClose" style="padding:4px 10px">✕</button>
+    </div>
+    <div style="padding:12px 18px">
+      <div class="field"><label>服务器</label><select id="coverServer"></select></div>
+      <div class="field"><label>媒体库</label><div class="chips" id="coverLibs"></div></div>
+      <div class="field"><label>样式</label>
+        <select id="coverStyle">
+          <option value="wall">海报墙（倾斜拼贴 + 阴影）</option>
+          <option value="text">文字主导（模糊海报背景）</option>
+        </select>
+      </div>
+      <div class="field"><label>效果</label><img id="coverStylePreview" class="cover-sample" src="/samples/wall.png" alt="样式示例"></div>
+      <div class="field"><label>排序</label>
+        <select id="coverSort">
+          <option value="DateCreated">加入日期</option>
+          <option value="SortName">名称</option>
+        </select>
+      </div>
+      <div class="field"><label>定时</label>
+        <select id="coverSchedMode">
+          <option value="off">关闭（仅手动）</option>
+          <option value="daily">每天</option>
+          <option value="weekly">每周</option>
+          <option value="interval">按间隔</option>
+        </select>
+      </div>
+      <div class="field" id="coverRowAt"><label>时间</label>
+        <div class="inputunit"><input type="time" id="coverSchedAt" value="04:00"><span>时:分</span></div>
+      </div>
+      <div class="field" id="coverRowWeekday"><label>星期</label>
+        <select id="coverSchedWeekday">
+          <option value="1">周一</option><option value="2">周二</option><option value="3">周三</option>
+          <option value="4">周四</option><option value="5">周五</option><option value="6">周六</option><option value="0">周日</option>
+        </select>
+      </div>
+      <div class="field" id="coverRowHours"><label>间隔</label>
+        <div class="inputunit"><input type="number" id="coverSchedHours" min="1" max="168" value="24"><span>小时</span></div>
+      </div>
+      <div id="coverRes" class="cover-res"></div>
+    </div>
+    <div class="modal-foot">
+      <button id="coverSave">保存配置</button>
+      <button class="primary" id="coverRun">立即生成</button>
     </div>
   </div>
 </div>
@@ -820,6 +927,136 @@ function askConfirm(msg, title){
   });
 }
 
+// ---------------- 工具：Emby 媒体库封面 ----------------
+let coverOpts = null;
+
+function coverLibChips(){
+  return Array.from(document.querySelectorAll('#coverLibs .chip'));
+}
+function coverPicked(){
+  return coverLibChips().filter(c => c.classList.contains('on')).map(c => c.dataset.id);
+}
+function renderCoverLibs(libs, selected){
+  const box = $('coverLibs');
+  box.innerHTML = '';
+  if (!libs || !libs.length){ box.innerHTML = '<span style="color:var(--dim);font-size:12.5px">没有读到媒体库</span>'; return; }
+  const sel = new Set(selected || []);
+  libs.forEach(l => {
+    const c = document.createElement('span');
+    c.className = 'chip' + (sel.has(l.id) ? ' on' : '');
+    c.dataset.id = l.id;
+    c.textContent = l.name;
+    c.onclick = () => c.classList.toggle('on');
+    box.appendChild(c);
+  });
+}
+async function coverLoadLibraries(server){
+  try {
+    const d = await api('/api/tools/cover/libraries?server=' + encodeURIComponent(server));
+    renderCoverLibs(d.libraries || [], []);
+  } catch (e) { renderCoverLibs([], []); toast('读取媒体库失败：' + e.message, 'err'); }
+}
+async function coverOpen(){
+  $('coverRes').innerHTML = '';
+  $('coverModal').classList.add('on');
+  try {
+    const d = await api('/api/tools/cover/options');
+    coverOpts = d;
+    const sel = $('coverServer');
+    sel.innerHTML = '';
+    (d.servers || []).forEach(n => {
+      const o = document.createElement('option');
+      o.value = n; o.textContent = n; sel.appendChild(o);
+    });
+    if (d.config && d.config.server) sel.value = d.config.server;
+    renderCoverLibs(d.libraries || [], (d.config && d.config.libraries) || []);
+    $('coverStyle').value = (d.config && d.config.style) || 'wall';
+    updateCoverSample();
+    $('coverSchedMode').value = (d.config && d.config.sched_mode) || 'off';
+    $('coverSchedAt').value = (d.config && d.config.sched_at) || '04:00';
+    $('coverSchedWeekday').value = (d.config && d.config.sched_weekday != null) ? d.config.sched_weekday : 1;
+    $('coverSchedHours').value = (d.config && d.config.sched_every_hours) || 24;
+    updateCoverSchedRows();
+    $('coverSort').value = (d.config && d.config.sort) || 'DateCreated';
+
+    sel.onchange = () => coverLoadLibraries(sel.value);
+  } catch (e) {
+    $('coverRes').innerHTML = '<span style="color:var(--err)">读取失败：' + e.message + '</span>';
+  }
+}
+async function coverSave(){
+  const body = {
+    server: $('coverServer').value,
+    libraries: coverPicked(),
+    sort: $('coverSort').value,
+    style: $('coverStyle').value,
+    sched_mode: $('coverSchedMode').value,
+    sched_at: $('coverSchedAt').value,
+    sched_weekday: parseInt($('coverSchedWeekday').value || '1', 10),
+    sched_every_hours: parseInt($('coverSchedHours').value || '24', 10),
+    items: 16
+  };
+  try {
+    const r = await api('/api/tools/cover/save', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+    });
+    if (!r.ok) throw new Error(r.error || '保存失败');
+    toast('配置已保存', 'ok');
+  } catch (e) { toast('保存失败：' + e.message, 'err'); }
+}
+async function coverRun(){
+  const btn = $('coverRun');
+  const libs = coverPicked();
+  if (!libs.length){ toast('先选至少一个媒体库', 'err'); return; }
+  btn.disabled = true; const old = btn.textContent; btn.textContent = '生成中…';
+  $('coverRes').innerHTML = '<span style="color:var(--dim)">正在抓取封面并合成，大约 10–20 秒…</span>';
+  try {
+    const r = await api('/api/tools/cover/generate', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({server: $('coverServer').value, libraries: libs,
+                            sort: $('coverSort').value, style: $('coverStyle').value, items: 16})
+    });
+    if (!r.ok && !(r.results || []).length) throw new Error(r.error || '生成失败');
+    const okAll = (r.results || []).length > 0 && (r.results || []).every(x => x.ok);
+    if (okAll) {
+      $('coverRes').innerHTML = '<span style="color:var(--dim)">✅ 生成完成</span>';
+      toast('封面生成成功，已应用到 Emby', 'ok');
+    } else {
+      const errs = (r.results || []).filter(x => !x.ok)
+        .map(x => x.library_name + '：' + (x.error || '失败')).join('；');
+      $('coverRes').innerHTML = '<span style="color:var(--err)">' + (errs || r.error || '生成失败') + '</span>';
+      toast('部分封面生成失败，详见日志', 'err');
+    }
+  } catch (e) {
+    $('coverRes').innerHTML = '<span style="color:var(--err)">生成失败：' + e.message + '</span>';
+  } finally {
+    btn.disabled = false; btn.textContent = old;
+  }
+}
+function updateCoverSample(){
+  const s = $('coverStyle').value;
+  $('coverStylePreview').src = s === 'text' ? '/samples/text.png' : '/samples/wall.png';
+}
+function updateCoverSchedRows(){
+  const m = $('coverSchedMode').value;
+  const setRow = (id, on) => {
+    const el = $(id);
+    el.style.display = '';
+    el.style.visibility = 'visible';
+    el.style.opacity = on ? '1' : '.35';
+    el.style.pointerEvents = on ? '' : 'none';
+  };
+  setRow('coverRowAt', m === 'daily' || m === 'weekly');
+  setRow('coverRowWeekday', m === 'weekly');
+  setRow('coverRowHours', m === 'interval');
+}
+$('coverStyle').onchange = updateCoverSample;
+$('coverSchedMode').onchange = updateCoverSchedRows;
+
+$('btnCoverOpen').onclick = coverOpen;
+$('coverClose').onclick = () => $('coverModal').classList.remove('on');
+$('coverSave').onclick = coverSave;
+$('coverRun').onclick = coverRun;
 document.querySelectorAll('nav a[data-view]').forEach(a => {
   a.onclick = async () => {
     // 有未保存的改动时，切页前先确认
@@ -842,6 +1079,7 @@ document.querySelectorAll('nav a[data-view]').forEach(a => {
     savebar.style.display = CONFIG_VIEWS.includes(curView) ? '' : 'none';
     refresh();
     if (curView === 'sec') loadSecurityConfig();
+    if (curView === 'tools' && coverOpts === null) { /* 首次打开工具页时预热 */ }
   };
 });
 
@@ -973,7 +1211,8 @@ async function loadGw(){
     if (s.running){
       ts.textContent = '运行中'; ts.className = 'pill warn';
       $('prog').className = 'prog on';
-      $('progText').textContent = s.progress || '正在运行…';
+      $('progText').textContent = (s.progress || '正在运行…') +
+        (typeof s.progress_pct === 'number' && s.progress_pct > 0 ? ('　' + s.progress_pct + '%') : '');
       $('btnGen').disabled = true;
     } else {
       ts.textContent = s.last_error ? '上次失败' : '空闲';
@@ -1021,10 +1260,12 @@ function syncSched(){
 }
 $('genMode').onchange = () => { syncSched(); setDirty(true); };
 
+// 配置是否已成功从服务端加载过（防止在默认状态下误保存）
+let cfgReady = false;
+
 async function loadConfig(){
   try{
-    const c = await api('/api/config');
-    if (c.local_root) LOCAL_ROOT = c.local_root;
+    const c = await api('/api/config');    if (c.local_root) LOCAL_ROOT = c.local_root;
     $('provider').value = c.provider || '115';
     cookieList = (c.cookies || []).map(x => ({
       name: x.name, type: x.type, client: x.client, set: !!x.set, masked: x.masked || ''
@@ -1038,10 +1279,10 @@ async function loadConfig(){
     if (rootNameCache === '根目录') rootNameCache = '/';
     if (rootNameCache && rootNameCache !== '/' && rootNameCache[0] !== '/') rootNameCache = '/' + rootNameCache;
     $('rootPath').value = rootNameCache || ((c.root_cid && c.root_cid !== '0') ? ('CID ' + c.root_cid) : '/');
-    hostDirCache = c.host_dir || '/data/strm';
+    hostDirCache = c.host_dir || c.out_dir || '/data/strm';
     localPath = c.out_dir || LOCAL_ROOT;
     $('outDirRaw').value = localPath;
-    $('outDir').value = hostPath(localPath);
+    $('outDir').value = localPath;
     embyList = (c.emby || []).map(x => ({
       name: x.name, url: x.url || '', enabled: !!x.enabled,
       set: !!x.set, masked: x.masked || ''
@@ -1055,11 +1296,17 @@ async function loadConfig(){
     setSeg('pruneSeg', c.prune ? 'true' : 'false');
     setSeg('watchSeg', c.watch_enabled ? 'true' : 'false');
     $('watchSec').value = c.watch_sec || 300;
+    $('logDays').value = c.log_retain_days || 30;
     if (c.proxy_port) $('proxyPortTag').textContent = c.proxy_port;
     // 播放反代
+    cfgReady = true;
     setDirty(false);
   }catch(e){ toast('读取配置失败：' + e.message, 'err'); }
 }
+
+// 切回页面时，如果没有任何未保存改动，就刷新一次配置，
+// 避免别的窗口/接口改过配置后这边还拿着旧状态去保存。
+window.addEventListener('focus', () => { if (!dirty) loadConfig(); });
 
 let logSig = '';
 async function loadLogs(){
@@ -1148,8 +1395,18 @@ function parseLog(line){
   const time = m ? m[4] : '';
   const date = m ? `${m[2]}-${m[3]}` : '';
   let lvl = 'INFO', cls = 'info';
-  if (/失败|无效|不可用|未返回|未配置/.test(msg)) { lvl = 'WARN'; cls = 'warn'; }
-  if (/拒绝|超时|异常|错误|403|401|502/.test(msg)) { lvl = 'ERROR'; cls = 'err'; }
+  if (/^\[ERR/.test(msg)) {
+    lvl = 'ERROR'; cls = 'err';
+  } else if (/^\[WARN/.test(msg)) {
+    lvl = 'WARN'; cls = 'warn';
+  } else if (/^\[(GEN|STRM|WATCH|CFG|SVC|AUTH|PLAY|STOP|DBG|SCAN)\]/.test(msg)) {
+    // 结构化日志：级别看前缀，不再猜关键字（否则「失败：0」「20240124」都会被误判）
+    lvl = 'INFO'; cls = 'info';
+  } else if (/拒绝|超时|异常|错误/.test(msg) || /\b(401|403|502)\b/.test(msg)) {
+    lvl = 'ERROR'; cls = 'err';
+  } else if (/失败|无效|不可用|未返回|未配置/.test(msg)) {
+    lvl = 'WARN'; cls = 'warn';
+  }
   return { lvl, cls, time, date, msg };
 }
 
@@ -1287,6 +1544,36 @@ function renderCookies(){
       </div>`;
 
     el.querySelector('.ck-title').textContent = c.name;
+
+    // 凭据健康：每张卡片一个徽标 + 一个检测按钮（点一下才发请求，不自动轮询）
+    const hb = document.createElement('span');
+    hb.className = 'pill';
+    hb.textContent = c.set ? '未检测' : '空';
+    hb.dataset.healthFor = c.name;
+    const hbtn = document.createElement('button');
+    hbtn.type = 'button';
+    hbtn.className = 'ghost';
+    hbtn.style.cssText = 'padding:3px 9px;font-size:12px';
+    hbtn.textContent = '检测';
+    hbtn.onclick = async () => {
+      if (!c.set) { toast('这条还没有保存值', 'err'); return; }
+      hbtn.disabled = true; hb.textContent = '检测中…'; hb.className = 'pill';
+      try{
+        const r = await api('/api/creds/health?name=' + encodeURIComponent(c.name));
+        const one = (r.items || [])[0];
+        if (!one) throw new Error('无结果');
+        hb.textContent = one.ok ? '正常' : '异常';
+        hb.className = 'pill ' + (one.ok ? 'ok' : 'warn');
+        hb.title = one.ok ? ('列目录 ' + one.count + ' 项 · ' + one.ms + 'ms') : one.msg;
+        if (!one.ok) toast(c.name + '：' + one.msg, 'err');
+      }catch(e){
+        hb.textContent = '检测失败'; hb.className = 'pill warn'; hb.title = e.message;
+      }
+      hbtn.disabled = false;
+    };
+    const head = el.querySelector('.ck-head');
+    head.insertBefore(hb, el.querySelector('.sp'));
+    head.insertBefore(hbtn, el.querySelector('.sp'));
     const pill = el.querySelector('.pill');
     pill.textContent = c.set ? '已配置' : '空';
     pill.className = 'pill ' + (c.set ? 'ok' : 'warn');
@@ -1644,6 +1931,11 @@ function hostPath(p){
   return hostDirCache + p.slice(LOCAL_ROOT.length);
 }
 
+$('outDir').addEventListener('input', () => {
+  $('outDirRaw').value = $('outDir').value.trim();
+  setDirty(true);
+});
+
 $('btnPickLocal').onclick = () => {
   localPath = $('outDirRaw').value || LOCAL_ROOT;
   $('localModal').classList.add('on');
@@ -1664,7 +1956,7 @@ $('localChoose').onclick = () => {
   $('outDir').value = hostPath(localPath);
   $('localModal').classList.remove('on');
   setDirty(true);
-  toast('保存路径已设为：' + hostPath(localPath), 'ok');
+  toast('保存路径已设为：' + localPath, 'ok');
 };
 
 $('btnMkdir').onclick = async () => {
@@ -1678,13 +1970,13 @@ $('btnMkdir').onclick = async () => {
     });
     if (!r.ok) throw new Error(r.error || '创建失败');
     $('newDirName').value = '';
-    toast('已创建：' + hostPath(r.path), 'ok');
+    toast('已创建：' + r.path, 'ok');
     loadLocal(localPath);
   }catch(e){ toast('新建失败：' + e.message, 'err'); }
 };
 
 async function loadLocal(p){
-  $('localCrumb').textContent = hostPath(p);
+  $('localCrumb').textContent = p;
   $('localList').innerHTML = '<div class="hint" style="padding:12px">加载中…</div>';
   try{
     const r = await api('/api/lsdir?path=' + encodeURIComponent(p));
@@ -1810,12 +2102,17 @@ $('btnLogout').onclick = async () => {
 
 /* ---------- 保存 ---------- */
 $('btnSave').onclick = async () => {
+  if (!cfgReady) { toast('配置还没加载完成，请稍后再保存', 'err'); return; }
+  // 开关状态以「当前高亮按钮」为准；万一没有高亮按钮，
+  // 就不提交这个字段，让服务端保留原值（避免把监控误关）
+  const wSeg = document.querySelector('#watchSeg button.on');
+  const pSeg = document.querySelector('#pruneSeg button.on');
   const body = {
     provider: $('provider').value,
     cookies: collectCookies(),
     active_cookie: $('activeCookie').value,
     public_base: $('public_base').value.trim(),
-        out_dir: $('outDirRaw').value || '/strm',
+        out_dir: ($('outDir').value || '').trim() || $('outDirRaw').value || localPath,
     root_cid: $('root_cid').value.trim() || '0',
     root_name: rootNameCache,
     emby: collectEmby(),
@@ -1823,9 +2120,10 @@ $('btnSave').onclick = async () => {
     gen_at: $('genAt').value || '03:00',
     gen_weekday: parseInt($('genWeekday').value || '1', 10),
     gen_hours: parseInt($('genHours').value || '3', 10),
-    watch_enabled: getSeg('watchSeg') === 'true',
+    watch_enabled: wSeg ? wSeg.dataset.v === 'true' : undefined,
     watch_sec: parseInt($('watchSec').value || '300', 10),
-    prune: getSeg('pruneSeg'),
+    log_retain_days: parseInt($('logDays').value || '30', 10),
+    prune: pSeg ? pSeg.dataset.v === 'true' : undefined,
   };
 
   $('btnSave').disabled = true;

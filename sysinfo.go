@@ -20,6 +20,7 @@ var (
 	platNet     func() (rx, tx uint64, ok bool)
 	platDisks   func() []DiskInfo
 )
+
 type SysSampler struct {
 	mu sync.RWMutex
 
@@ -181,7 +182,6 @@ type DiskInfo struct {
 	Percent float64 `json:"percent"`
 }
 
-
 func readMem() map[string]any {
 	if platMem != nil {
 		if m := platMem(); m != nil {
@@ -341,7 +341,7 @@ func readNetDetail() []NetInfo {
 // ---------------- 电池 ----------------
 
 type BatteryInfo struct {
-	Present  bool    `json:"present"`
+	Present bool `json:"present"`
 	// Kind 电源信息的来源：battery=有电池，ac=只有市电（无电池设备），none=系统没提供
 	Kind     string  `json:"kind"`
 	Percent  int     `json:"percent"`

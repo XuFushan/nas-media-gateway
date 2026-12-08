@@ -85,6 +85,10 @@ type Config struct {
 		HostDir    string `json:"host_dir"` // 仅供界面展示：容器内路径对应的宿主路径
 		PublicBase string `json:"public_base"`
 		Prune      bool   `json:"prune"`
+		// PlayMode strm 里的播放地址形态：
+		//   "id"（默认）→ /play/<pickcode>，需要先扫目录拿 ID
+		//   "path"      → /p/<hash>，按目录树就能生成，播放时再解析 ID
+		PlayMode string `json:"play_mode"`
 	} `json:"strm"`
 	HTTP struct {
 		Host string `json:"host"`
@@ -131,6 +135,9 @@ type Config struct {
 		LoginPassHash string `json:"login_pass_hash,omitempty"`
 		// SessionDays 登录会话有效期（天），默认 7
 		SessionDays int `json:"session_days"`
+		// LoginInitialized 区分「首次部署」和「用户主动关闭登录」：
+		// 首次部署自动创建 admin/admin，之后用户清空账号不会再被重置。
+		LoginInitialized bool `json:"login_initialized,omitempty"`
 		// TrustProxy 是否信任反代头（CF-Connecting-IP / X-Real-IP / X-Forwarded-For）。
 		// 默认 false：直连部署时这些头可被客户端伪造，信任会让封禁被绕过。
 		TrustProxy bool `json:"trust_proxy"`
@@ -187,6 +194,15 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Security.LoginPassHash == "" {
 		c.Security.LoginUser = ""
+	}
+	// 首次部署默认账号 admin / admin；用户登录后可自行修改。
+	// LoginInitialized 保证用户主动关闭登录后不会被重新塞回默认账号。
+	if !c.Security.LoginInitialized && c.Security.LoginUser == "" && c.Security.LoginPassHash == "" {
+		if h, err := hashLoginPassword("admin"); err == nil {
+			c.Security.LoginUser = "admin"
+			c.Security.LoginPassHash = h
+			c.Security.LoginInitialized = true
+		}
 	}
 	// 旧开关 log_play_requests 等价于 log.requests
 	if c.LogPlayReq {
@@ -257,8 +273,11 @@ func (c *Config) applyDefaults() {
 		c.Strm.OutDir = localRoot
 	}
 	if c.Strm.HostDir == "" {
-		c.Strm.HostDir = "/data/strm"
+		// 默认与保存目录一致（裸机部署）；Docker 映射场景由用户自行填写宿主机路径
+		c.Strm.HostDir = c.Strm.OutDir
 	}
+	// 项目约定：strm 固定使用路径索引模式（/p/<hash>），不使用 pickcode
+	c.Strm.PlayMode = "path"
 	// 定时生成：三种模式 daily / weekly / interval
 	if s := &c.Schedule; true {
 		// 旧配置迁移：times 数组取第一个作为「每天 HH:MM」
@@ -270,7 +289,8 @@ func (c *Config) applyDefaults() {
 		switch s.Mode {
 		case "off", "weekly", "interval", "daily":
 		default:
-			s.Mode = "daily"
+			// 默认关闭，由用户自己开启定时生成
+			s.Mode = "off"
 		}
 		if h, m, ok := parseHM(s.At); ok {
 			s.At = fmt.Sprintf("%02d:%02d", h, m)

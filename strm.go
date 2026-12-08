@@ -21,6 +21,8 @@ type GenStat struct {
 	Created int `json:"created"`
 	Changed int `json:"changed"`
 	Removed int `json:"removed"`
+	Skipped int `json:"skipped"`
+	Failed  int `json:"failed"`
 	Files   int `json:"files"`
 }
 
@@ -127,6 +129,9 @@ func (a *App) generate() (GenStat, error) {
 
 	base := strings.TrimRight(cfg.Strm.PublicBase, "/")
 	token := cfg.Auth.Token
+	// 路径模式：strm 里写 /p/<hash>，不写字面 pickcode（播放时再解析）
+	pathMode := strings.EqualFold(cfg.Strm.PlayMode, "path")
+	pathIdxChanged := false
 	for i, p := range paths {
 		if !videoExt[strings.ToLower(filepath.Ext(p))] {
 			continue
@@ -145,25 +150,43 @@ func (a *App) generate() (GenStat, error) {
 		alive[target] = true
 		idx[pc] = p
 
-		// 只走 302 直连，strm 里固定写 /play/
+		// 只走 302 直连
+		//   id 模式：/play/<pickcode>.ext
+		//   path 模式：/api/strm/<凭据名>/<完整路径>.mkv（路径里的扩展名已是文件名的一部分）
 		entry := "/play/"
-		content := base + entry + pc
-		// 带上原始扩展名：部分播放器（Infuse 等）依赖 URL 后缀判断容器格式
-		if ext := strings.ToLower(filepath.Ext(p)); ext != "" {
-			content += ext
+		id := pc
+		if pathMode {
+			cred := activeCredName(cfg)
+			entry = "/api/strm/"
+			id = escapeSegment(cred) + "/" + escapePathSegments(p)
+			key := hashOfPath(cred + "|" + p)
+			if a.putPathRefFull(key, p, pc, cred) {
+				pathIdxChanged = true
+			}
+		}
+		content := base + entry + id
+		// id 模式需要补扩展名：部分播放器（Infuse 等）依赖 URL 后缀判断容器格式
+		if !pathMode {
+			if ext := strings.ToLower(filepath.Ext(p)); ext != "" {
+				content += ext
+			}
 		}
 		if token != "" && !cfg.Auth.NoToken {
 			content += "?k=" + token
 		}
 		// F12：开启签名时给这条地址加时效签名
 		if cfg.Auth.SignStrm {
-			signPath := entry + pc
-			if ext := strings.ToLower(filepath.Ext(p)); ext != "" {
-				signPath += ext
+			signPath := entry + id
+			if !pathMode {
+				if ext := strings.ToLower(filepath.Ext(p)); ext != "" {
+					signPath += ext
+				}
 			}
 			content = signPlayURL(cfg, content, signPath)
 		}
 		if old, err := os.ReadFile(target); err == nil && strings.TrimSpace(string(old)) == content {
+			stat.Skipped++
+			stat.Files++
 			continue
 		}
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
@@ -201,10 +224,12 @@ func (a *App) generate() (GenStat, error) {
 		stat.Removed = removed
 	}
 	a.saveIndex(idx)
+	if pathIdxChanged {
+		a.savePathIndex()
+	}
 
 	changed := stat.Created + stat.Changed + stat.Removed
 	if changed > 0 {
-		a.logf("[GEN] 生成完成｜新增 %d｜更新 %d｜清理 %d", stat.Created, stat.Changed, stat.Removed)
 		// 只有真的变了才通知媒体服务器，避免高频轮询把 Emby 刷爆
 		a.refreshEmby(cfg)
 	}

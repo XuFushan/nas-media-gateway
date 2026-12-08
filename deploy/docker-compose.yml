@@ -35,5 +35,5 @@ services:
       # 只读挂载宿主机根，用于读取磁盘容量、CPU、电池
       - /:/host:ro
 
-    mem_limit: 128m
+    mem_limit: 1024m
     pids_limit: 64

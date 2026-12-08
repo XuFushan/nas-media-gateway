@@ -663,3 +663,31 @@ func TestSafeNext(t *testing.T) {
 		}
 	}
 }
+
+// 关闭状态的提示只记一次：内容不变不重复写，内容变化才写
+func TestNoticeOnce(t *testing.T) {
+	app := &App{noFileLog: true}
+	var last string
+
+	app.noticeOnce(&last, "A")
+	app.noticeOnce(&last, "A")
+	app.noticeOnce(&last, "A")
+	if n := len(app.logs); n != 1 {
+		t.Errorf("同一内容应只记 1 条，实际 %d 条", n)
+	}
+
+	app.noticeOnce(&last, "B")
+	if n := len(app.logs); n != 2 {
+		t.Errorf("内容变化应新增 1 条，实际 %d 条", n)
+	}
+
+	// 清空记录（等价于重新开启同步后再关闭）：应能再提示一次
+	last = ""
+	app.noticeOnce(&last, "A")
+	if n := len(app.logs); n != 3 {
+		t.Errorf("清空后应能再记 1 条，实际 %d 条", n)
+	}
+	if app.logs[2] != app.logs[0] {
+		t.Logf("日志内容: %q", app.logs[2])
+	}
+}

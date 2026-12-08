@@ -8,12 +8,16 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
 )
 
 func main() {
+	// 限定 Go 堆目标，避免封面生成时堆膨胀（峰值约 45MB）
+	debug.SetMemoryLimit(48 << 20)
 	args := os.Args[1:]
 	for _, a := range args {
 		if a == "-healthcheck" || a == "--healthcheck" {
@@ -38,7 +42,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("读取配置失败 %s: %v", cfgPath, err)
 	}
-	app := &App{cfgPath: cfgPath, cfg: cfg, startAt: time.Now()}
+	app := &App{cfgPath: cfgPath, cfg: cfg, startAt: time.Now(), schedWake: make(chan struct{}, 1)}
 	app.limiter = newPlayLimiter()
 	// 登录会话（内存态）与失败封禁（落盘 bans.json，重启不清零）
 	app.sess = newSessionStore()
@@ -47,12 +51,21 @@ func main() {
 	app.bans.startFlusher(authStop)
 	app.sess.startSweeper(authStop)
 	app.loadIndex()
+	app.loadPathIndex()
+	app.loadDirIndex(cfg)
 	app.loadOwners()
 	app.loadDevices()
 	app.sys = NewSysSampler()
 	app.sys.Start()
-	app.logf("影视管理平台启动，配置 %s", cfgPath)
+	watchState := "关"
+	if cfg.Watch.Enabled {
+		watchState = "开"
+	}
+	app.logf("[SVC] 影视管理平台启动｜版本 %s｜Go %s｜配置 %s｜网盘路径 %s｜保存目录 %s｜播放模式 %s｜实时监控 %s",
+		appVersion, runtime.Version(), cfgPath, nonEmpty(cfg.Strm.RootName, "/"), cfg.Strm.OutDir,
+		cfg.Strm.PlayMode, watchState)
 	app.applyEmbyProxy()
+	go app.coverLoop(make(chan struct{}))
 
 	// 后台每 5 分钟检查一次开放平台令牌，临近过期主动续期，
 	// 避免播放中途过期导致 401。
@@ -75,7 +88,11 @@ func main() {
 	go func() {
 		time.Sleep(20 * time.Second)
 		firstRun := true
-		var lastOffLog time.Time
+		// offNotice 记住上一次已经提示过的「同步关闭」状态。
+		// 状态没变就不重复写日志：原来按 10 分钟节流，会导致每天 144 条同样的废话，
+		// 把内存里 500 条的日志缓冲挤满，真事件反而看不见。
+		// 只有「状态变化」或「重新开启后再关闭」时才再提示一次。
+		offNotice := ""
 		for {
 			cfg := app.snapshot()
 			now := time.Now()
@@ -116,25 +133,24 @@ func main() {
 				cands = append(cands, cand{nextScheduledAt(cfg.Schedule), "schedule"})
 			}
 			if len(cands) == 0 {
-				// 两个都关了：每分钟回来看一眼有没有重新打开
-				if lastOffLog.IsZero() || time.Since(lastOffLog) > 10*time.Minute {
-					reason := "实时监控和定时生成都已关闭"
-					if cfg.Schedule.Mode == "off" && cfg.Watch.Enabled {
-						reason = "定时生成已关闭"
-					}
-					app.logf("%s，当前不会自动执行任何同步", reason)
-					lastOffLog = time.Now()
-				}
+				// 两个都关了：每分钟回来看一眼有没有重新打开。
+				// 这里只会提示一次，之后状态不变就不再刷日志。
+				app.noticeOnce(&offNotice, "实时监控和定时生成都已关闭，当前不会自动执行任何同步")
 				firstRun = false
-				time.Sleep(time.Minute)
+				select {
+				case <-time.After(time.Minute):
+				case <-app.schedWake:
+				}
 				continue
 			}
 
-			// 定时关了、监控还开着：提示一次（10 分钟最多一条）
-			if cfg.Schedule.Mode == "off" && cfg.Watch.Enabled &&
-				(lastOffLog.IsZero() || time.Since(lastOffLog) > 10*time.Minute) {
-				app.logf("定时生成已关闭，只保留实时监控（每 %d 秒）", cfg.Watch.IntervalSec)
-				lastOffLog = time.Now()
+			// 定时关了、监控还开着：同样只提示一次
+			if cfg.Schedule.Mode == "off" && cfg.Watch.Enabled {
+				app.noticeOnce(&offNotice, fmt.Sprintf(
+					"定时生成已关闭，只保留实时监控（每 %d 秒）", cfg.Watch.IntervalSec))
+			} else {
+				// 两边都在跑，清空记录，下次再关闭时重新提示一次
+				offNotice = ""
 			}
 			// 选最早触发的；同一时刻定时生成优先
 			pick := cands[0]
@@ -147,13 +163,18 @@ func main() {
 
 			if d := time.Until(pick.at); d > 0 {
 				if pick.kind == "schedule" {
-					app.logf("定时生成排队中：%s，下次 %s（约 %.0f 分钟后）",
+					app.logf("[GEN] 定时生成排队中：%s，下次 %s（约 %.0f 分钟后）",
 						describeSchedule(cfg.Schedule), pick.at.Format("01-02 15:04"), d.Minutes())
 				}
-				time.Sleep(d)
+				select {
+				case <-time.After(d):
+				case <-app.schedWake:
+					// 配置改了：立刻回到循环开头重新计算
+					continue
+				}
 			}
 			if pick.kind == "schedule" {
-				app.logf("定时生成触发：%s", describeSchedule(cfg.Schedule))
+				app.logf("[GEN] 定时生成触发：%s", describeSchedule(cfg.Schedule))
 			}
 
 			app.jobMu.Lock()
@@ -163,15 +184,36 @@ func main() {
 				app.jobMu.Lock()
 				app.running = true
 				app.jobMu.Unlock()
-				stat, err := app.generate()
+				var stat GenStat
+				var err error
+				if pick.kind == "watch" {
+					// 实时监控 → 拉一次「最近操作」，只处理增删（1 次调用）
+					stat, err = app.incrementalSync(cfg)
+					if err != nil {
+						app.jobMu.Lock()
+						app.watchFail++
+						fails := app.watchFail
+						app.jobMu.Unlock()
+						if fails >= 3 {
+							app.logf("[WATCH] 增量连续失败 %d 次，改为执行一次全量目录树", fails)
+							stat, err = app.runGenerate(time.Now())
+							if err == nil {
+								app.watchFail = 0
+							}
+						}
+					}
+				} else {
+					stat, err = app.runGenerate(time.Now())
+				}
 				app.jobMu.Lock()
 				app.running = false
 				app.progress = ""
+				app.progressPct = 0
 				if err != nil {
 					app.lastErr = err.Error()
 					app.watchFail++
 					if app.watchFail == 1 || app.watchFail%5 == 0 {
-						app.logf("扫描失败（连续 %d 次），已自动放慢扫描频率：%v", app.watchFail, err)
+						app.logf("[WARN] 同步失败（连续 %d 次），已自动放慢频率：%v", app.watchFail, err)
 					}
 				} else {
 					app.watchFail = 0
@@ -190,7 +232,7 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}
-	app.logf("监听 %s", addr)
+	app.logf("[SVC] 监听 %s", addr)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

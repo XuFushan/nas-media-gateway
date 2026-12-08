@@ -256,7 +256,11 @@ func isPublicPath(p string) bool {
 	case "/health", "/login", "/favicon.svg", "/localplayer.js":
 		return true
 	}
-	return strings.HasPrefix(p, "/play/")
+	if strings.HasPrefix(p, "/play/") || strings.HasPrefix(p, "/p/") ||
+		strings.HasPrefix(p, "/api/strm/") {
+		return true
+	}
+	return false
 }
 
 // ---------------------------------------------------------------- 中间件
@@ -273,6 +277,10 @@ func (a *App) authGuard(next http.Handler) http.Handler {
 		ip := a.clientIP(cfg, r)
 		if a.bans != nil && !isLAN(ip) {
 			if banned, remain := a.bans.Banned(ip, now); banned {
+				// 封禁期被拒也记一笔（同一 IP 10 分钟最多一条，避免被刷屏）
+				if a.shouldLogPlay("ban", r.URL.Path, ip, 10*time.Minute) {
+					a.logf("[AUTH] 封禁中拒绝访问｜%s｜剩余 %d 天｜%s", ipLabel(ip), remain/(24*3600), r.URL.Path)
+				}
 				a.writeBlocked(w, r, remain)
 				return
 			}
@@ -447,23 +455,19 @@ func (a *App) handleLoginPost(w http.ResponseWriter, r *http.Request, cfg *Confi
 	if a.bans != nil {
 		if isLAN(ip) {
 			justBanned = false
+			a.logf("[AUTH] 登录失败｜账号 %q｜%s｜内网地址，不封禁", user, ipLabel(ip))
 		} else {
 			prev = a.bans.failures(ip)
 			justBanned = a.bans.Fail(ip, loginBanThreshold, loginBanDuration, "登录失败", now)
 			if justBanned {
 				a.bans.save()
-			}
-			if prev == 0 {
-				a.logf("[AUTH] 登录失败（%s）", ipLabel(ip))
-			}
-			if justBanned {
-				a.logf("[AUTH] 连续 %d 次登录失败，已封禁 %s 30 天", loginBanThreshold, ipLabel(ip))
-			}
-			if !justBanned {
+				a.logf("[AUTH] 连续 %d 次登录失败，已封禁 %s 30 天｜账号 %q", loginBanThreshold, ipLabel(ip), user)
+			} else {
 				remainTry = loginBanThreshold - a.bans.failures(ip)
 				if remainTry < 1 {
 					remainTry = 1
 				}
+				a.logf("[AUTH] 登录失败｜账号 %q｜%s｜第 %d 次，剩余 %d 次", user, ipLabel(ip), prev+1, remainTry)
 			}
 		}
 	}

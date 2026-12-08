@@ -22,6 +22,9 @@ type App struct {
 	progress  string
 	watchFail int // 连续失败次数，用于指数退避
 
+	// 调度器唤醒：配置保存后立即重新计算下一次执行时间
+	schedWake chan struct{}
+
 	// pickcode -> 文件名，用于播放日志；生成时写入，随配置目录持久化
 	idxMu sync.RWMutex
 	idx   map[string]string
@@ -47,6 +50,14 @@ type App struct {
 	// PlaybackInfo 一到就记开始，会话事件再来时不重复记。
 	logCleanMu   sync.Mutex
 	lastLogClean time.Time
+	// 增量同步「无新事件」日志的节流时间
+	lastWatchQuietLog time.Time
+
+	// 反代：封面/背景图请求的上游错误聚合（每分钟一条）
+	upMu       sync.Mutex
+	upImgCount int
+	upImgCode  int
+	upImgTimer bool
 
 	startMu   sync.Mutex
 	startSeen map[string]time.Time
@@ -79,7 +90,37 @@ type App struct {
 	sess *sessionStore
 	bans *banStore
 
+	// 路径型播放：hash → 网盘路径（配合 /p/<hash> 使用）
+	phMu    sync.RWMutex
+	phIndex map[string]pathRef
+
+	// 增量同步：目录 cid → 相对路径缓存
+	lifeMu   sync.Mutex
+	lifeDirs map[string]string
+
+	// 媒体库封面生成
+	coverMu      sync.Mutex
+	coverRunning bool
+
+	// 目录级 cid 缓存：路径 → 115 目录 id（播放解析时跳过已知层级）
+	dirCidMu   sync.RWMutex
+	dirCid     map[string]string
+	dirCidRoot string
+
+	progressPct int // 0-100，仅用于界面进度条
+
 	sys *SysSampler
+}
+
+// wakeScheduler 通知调度循环重新计算下一次执行时间（配置保存后调用）
+func (a *App) wakeScheduler() {
+	if a.schedWake == nil {
+		return
+	}
+	select {
+	case a.schedWake <- struct{}{}:
+	default:
+	}
 }
 
 func (a *App) snapshot() *Config {
@@ -92,6 +133,19 @@ func (a *App) snapshot() *Config {
 func (a *App) setProgress(s string) {
 	a.jobMu.Lock()
 	a.progress = s
+	a.jobMu.Unlock()
+}
+
+// setProgressPct 更新界面进度百分比（0-100）
+func (a *App) setProgressPct(n int) {
+	if n < 0 {
+		n = 0
+	}
+	if n > 100 {
+		n = 100
+	}
+	a.jobMu.Lock()
+	a.progressPct = n
 	a.jobMu.Unlock()
 }
 

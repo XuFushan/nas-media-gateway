@@ -15,7 +15,7 @@ import (
 func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 	cfg := a.snapshot()
 	a.jobMu.Lock()
-	running, lastRun, lastStat, lastErr, progress := a.running, a.lastRun, a.lastStat, a.lastErr, a.progress
+	running, lastRun, lastStat, lastErr, progress, pct := a.running, a.lastRun, a.lastStat, a.lastErr, a.progress, a.progressPct
 	a.jobMu.Unlock()
 
 	count := 0
@@ -37,6 +37,7 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"strm_count":    count,
 		"running":       running,
 		"progress":      progress,
+		"progress_pct":  pct,
 		"last_run":      lastRunStr,
 		"last_stat":     lastStat,
 		"last_error":    lastErr,
@@ -75,7 +76,59 @@ func (a *App) handleProbe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true, "count": len(items), "sample": names})
 }
 
+// runGenerate 包一层：统一记录「本次生成了多少条、更新多少条、删了多少条、总共耗时」。
+// start 是用户点击按钮（或定时触发）的时刻，耗时按它算到真正结束。
+// 路径模式下走目录树流程（导出→下载→删除→解析→生成），不再逐目录扫描。
+func (a *App) runGenerate(start time.Time) (GenStat, error) {
+	cfg := a.snapshot()
+	rootName := nonEmpty(cfg.Strm.RootName, "/")
+	mode := "目录树"
+	if !strings.EqualFold(cfg.Strm.PlayMode, "path") {
+		mode = "逐目录扫描"
+	}
+	a.logf("[GEN] 开始生成 Strm｜监控路径：%s｜保存目录：%s｜方式：%s", rootName, cfg.Strm.OutDir, mode)
+
+	var stat GenStat
+	var err error
+	if strings.EqualFold(cfg.Strm.PlayMode, "path") {
+		var res treeExportResult
+		res, err = a.exportTreeNow(cfg)
+		if err == nil {
+			a.setProgress("正在按目录树生成 strm…")
+			prev := a.prevTreeName(res.Name)
+			prevPath := ""
+			if prev != "" {
+				prevPath = filepath.Join(a.treeDir(), prev)
+			}
+			stat, err = a.generateFromTree(cfg, filepath.Join(a.treeDir(), res.Name), prevPath)
+			if err == nil {
+				a.logf("[GEN] 目录树：%s（%d 行）｜上一棵：%s", res.Name, res.Lines, nonEmpty(prev, "无"))
+			}
+		}
+	} else {
+		stat, err = a.generate()
+	}
+	d := time.Since(start)
+	if err != nil {
+		a.logf("[GEN] 生成失败｜监控路径：%s｜耗时：%.1f 秒｜%v", rootName, d.Seconds(), err)
+		return stat, err
+	}
+	a.logf("[GEN] 生成完成｜监控路径：%s｜耗时：%.1f 秒｜成功：%d｜失败：%d｜跳过：%d｜移除：%d",
+		rootName, d.Seconds(), stat.Created+stat.Changed, stat.Failed, stat.Skipped, stat.Removed)
+	a.setProgressPct(100)
+	return stat, nil
+}
+
+// nonEmpty 空串时返回默认值
+func nonEmpty(s, def string) string {
+	if strings.TrimSpace(s) == "" {
+		return def
+	}
+	return s
+}
+
 func (a *App) handleGen(w http.ResponseWriter, r *http.Request) {
+	start := time.Now() // 从点击那一刻开始计时
 	a.jobMu.Lock()
 	if a.running {
 		a.jobMu.Unlock()
@@ -84,7 +137,7 @@ func (a *App) handleGen(w http.ResponseWriter, r *http.Request) {
 	}
 	a.running = true
 	a.lastErr = ""
-	a.lastRun = time.Now()
+	a.lastRun = start
 	a.jobMu.Unlock()
 
 	go func() {
@@ -92,13 +145,13 @@ func (a *App) handleGen(w http.ResponseWriter, r *http.Request) {
 			a.jobMu.Lock()
 			a.running = false
 			a.progress = ""
+			a.progressPct = 0
 			a.jobMu.Unlock()
 		}()
-		stat, err := a.generate()
+		stat, err := a.runGenerate(start)
 		a.jobMu.Lock()
 		if err != nil {
 			a.lastErr = err.Error()
-			a.logf("[ERR] 生成失败｜%v", err)
 		} else {
 			a.lastStat = stat
 		}
@@ -107,15 +160,15 @@ func (a *App) handleGen(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"ok": true})
 }
 
-// handleLsDir 列出本地目录下的子文件夹
+// handleLsDir 列出本地目录下的子文件夹（允许任意绝对路径）
 func (a *App) handleLsDir(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimSpace(r.URL.Query().Get("path"))
 	if p == "" {
 		p = localRoot
 	}
 	p = filepath.Clean(p)
-	if p != localRoot && !strings.HasPrefix(p, localRoot+"/") {
-		writeJSON(w, map[string]any{"ok": false, "error": "只能浏览 " + localRoot + " 目录"})
+	if !filepath.IsAbs(p) {
+		writeJSON(w, map[string]any{"ok": false, "error": "路径必须是绝对路径"})
 		return
 	}
 	entries, err := os.ReadDir(p)
@@ -131,7 +184,7 @@ func (a *App) handleLsDir(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Slice(dirs, func(i, j int) bool { return dirs[i] < dirs[j] })
 	writeJSON(w, map[string]any{
-		"ok": true, "path": p, "root": localRoot, "dirs": dirs,
+		"ok": true, "path": p, "root": "/", "dirs": dirs,
 	})
 }
 
@@ -147,8 +200,8 @@ func (a *App) handleMkDir(w http.ResponseWriter, r *http.Request) {
 	}
 	parent := filepath.Clean(strings.TrimSpace(in.Parent))
 	name := strings.TrimSpace(in.Name)
-	if parent != localRoot && !strings.HasPrefix(parent, localRoot+"/") {
-		writeJSON(w, map[string]any{"ok": false, "error": "路径越界"})
+	if !filepath.IsAbs(parent) {
+		writeJSON(w, map[string]any{"ok": false, "error": "路径必须是绝对路径"})
 		return
 	}
 	if name == "" || strings.ContainsAny(name, `/\:*?"<>|`) || name == "." || name == ".." {

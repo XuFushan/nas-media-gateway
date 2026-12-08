@@ -310,6 +310,13 @@ func (a *App) handlePlay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pc = trimExt(pc)
+	a.servePlay(w, r, pc)
+}
+
+// servePlay 拿到 pickcode 之后的公共播放逻辑：
+// 换直链 → 预取 → 302。ID 型（/play）和路径型（/p）共用这一段。
+func (a *App) servePlay(w http.ResponseWriter, r *http.Request, pc string) {
+	cfg := a.snapshot()
 	cli := playbackClient(cfg)
 	if !cfg.HasOpenToken() {
 		a.logf("[ERR] 播放被拒绝 未配置开放平台凭据｜%s", pc)
@@ -364,6 +371,18 @@ func (a *App) handlePlay(w http.ResponseWriter, r *http.Request) {
 			rng = rng[:40] + "…"
 		}
 		a.logf("[DBG] 取流 %s｜%s｜%s｜%s｜range=%s", a.fileName(pc), hitTag, host, clientDesc(r), rng)
+	}
+	// 正常 302 也留一行（同一 pickcode 每分钟最多一条），排障时能看到"到底跳没跳"
+	if a.shouldLogPlay("302", pc, clientIP(r), time.Minute) {
+		host := ""
+		if uu, e := url.Parse(u); e == nil {
+			host = uu.Host
+		}
+		p := r.URL.Path
+		if len(p) > 90 {
+			p = p[:90] + "…"
+		}
+		a.logf("[PLAY] 302｜%s｜%s｜%s", p, host, clientDesc(r))
 	}
 	http.Redirect(w, r, u, http.StatusFound)
 }

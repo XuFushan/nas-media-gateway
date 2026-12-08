@@ -9,8 +9,30 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
+
+// 关掉 log 包自带的时间戳：我们自己已经在行首拼了完整时间，
+// 否则每条日志会出现两个时间（2026/12/07 20:21:14 2026-12-07 20:21:14 …）。
+func init() { log.SetFlags(0) }
+
+// 日志文件写入失败时，用 stderr 提醒，但每分钟最多一条，避免递归刷屏
+var (
+	logErrMu   sync.Mutex
+	logErrLast time.Time
+)
+
+func reportLogWriteErr(err error) {
+	logErrMu.Lock()
+	if time.Since(logErrLast) < time.Minute {
+		logErrMu.Unlock()
+		return
+	}
+	logErrLast = time.Now()
+	logErrMu.Unlock()
+	fmt.Fprintf(os.Stderr, "日志写入失败: %v\n", err)
+}
 
 // reLogURL 匹配日志里的完整 URL（含 query），用于脱敏
 var reLogURL = regexp.MustCompile(`https?://[^\s"'()（），,]+`)
@@ -56,6 +78,16 @@ func (a *App) logf(format string, args ...any) {
 	a.mu.Unlock()
 }
 
+// noticeOnce 同一状态只记一次日志：*last 保存上次已经写过的内容，
+// 内容没变就直接返回。用于「同步已关闭」这类长期不变的状态，避免刷屏。
+func (a *App) noticeOnce(last *string, msg string) {
+	if *last == msg {
+		return
+	}
+	*last = msg
+	a.logf("%s", msg)
+}
+
 // logDir 日志目录：配置目录下的 logs/
 func (a *App) logDir() string {
 	return filepath.Join(filepath.Dir(a.cfgPath), "logs")
@@ -79,10 +111,13 @@ func (a *App) appendLogFile(t time.Time, line string) {
 	f, err := os.OpenFile(filepath.Join(dir, t.Format("2006-01-02")+".log"),
 		os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
+		reportLogWriteErr(err)
 		return
 	}
 	defer f.Close()
-	_, _ = f.WriteString(line + "\n")
+	if _, err := f.WriteString(line + "\n"); err != nil {
+		reportLogWriteErr(err)
+	}
 }
 
 // cleanOldLogs 删除超过保留天数的日志文件。

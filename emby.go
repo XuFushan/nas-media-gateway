@@ -133,6 +133,16 @@ func (a *App) proxyHandler(cfg *Config, srv EmbyServer) http.Handler {
 	}
 	// 往 Emby 的网页里注入本地播放器脚本
 	rp.ModifyResponse = func(resp *http.Response) error {
+		// 上游 4xx/5xx 也记一笔，否则只能看到客户端报错、不知道是 Emby 返回的。
+		// 封面/背景图（/Images/）在库刷新时会成批 500，逐条记太吵 → 按分钟汇总。
+		if resp.StatusCode >= 400 {
+			p := resp.Request.URL.Path
+			if strings.Contains(p, "/Images/") {
+				a.noteImageUpstreamErr(resp.StatusCode)
+			} else if a.shouldLogPlay("upstream", p, "", 30*time.Second) {
+				a.logf("[ERR] 反代上游 %d｜%s %s", resp.StatusCode, resp.Request.Method, p)
+			}
+		}
 		if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
 			return nil
 		}
@@ -198,6 +208,34 @@ func (a *App) proxyHandler(cfg *Config, srv EmbyServer) http.Handler {
 		}
 		rp.ServeHTTP(w, r)
 	})
+}
+
+// noteImageUpstreamErr 封面/背景图请求的上游错误：只累计，每 60 秒汇总输出一行。
+// Emby 对"已删除条目"取封面会返回 5xx（内部空指针），属已知行为，不需要逐条看。
+func (a *App) noteImageUpstreamErr(code int) {
+	a.upMu.Lock()
+	a.upImgCount++
+	a.upImgCode = code
+	if !a.upImgTimer {
+		a.upImgTimer = true
+		go func() {
+			time.Sleep(time.Minute)
+			a.flushImageUpstreamErr()
+		}()
+	}
+	a.upMu.Unlock()
+}
+
+// flushImageUpstreamErr 输出这一分钟的汇总并复位
+func (a *App) flushImageUpstreamErr() {
+	a.upMu.Lock()
+	n, c := a.upImgCount, a.upImgCode
+	a.upImgCount = 0
+	a.upImgTimer = false
+	a.upMu.Unlock()
+	if n > 0 {
+		a.logf("[WARN] 反代上游 %d｜过去 1 分钟封面/背景图请求 %d 条（Emby 对已删除条目取图会返回 5xx，属正常）", c, n)
+	}
 }
 
 // applyEmbyProxy 反代端口全局唯一，转发给第一台「已启用」的服务器。
@@ -359,12 +397,16 @@ func (a *App) forceDirectPlaybackInfo(w http.ResponseWriter, r *http.Request, cf
 				continue
 			}
 			m["SupportsTranscoding"] = false
-			m["SupportsDirectStream"] = true
+			// 关键：不能让客户端走 DirectStream。strm 只是一行指针，
+			// 客户端若请求 /videos/{id}/original.mkv，Emby 会返回 500 Forbidden。
+			// 设成 false 后客户端只能 DirectPlay，即直接请求我们写进 strm 的 302 地址。
+			m["SupportsDirectStream"] = false
 			m["SupportsDirectPlay"] = true
-			// 把服务端给的转码地址也清掉，防止客户端绕过标记去要转码流
+			// 把服务端给的转码 / 直传地址都清掉，防止客户端绕过标记
 			delete(m, "TranscodingUrl")
 			delete(m, "TranscodingSubProtocol")
 			delete(m, "TranscodingContainer")
+			delete(m, "DirectStreamUrl")
 			if strmURL != "" {
 				m["Path"] = strmURL
 			}

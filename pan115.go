@@ -332,7 +332,8 @@ func (c *C115) listDir(cid string) ([]Item, error) {
 		req, _ := http.NewRequest("GET", u, nil)
 		b, err := c.do(req)
 		if err != nil {
-			return nil, err
+			// 带上接口名与 cid，排障时才知道是哪一步、哪个目录失败
+			return nil, fmt.Errorf("列目录失败（cid=%s, offset=%d, token=%v）: %w", cid, offset, c.Token != "", err)
 		}
 		var resp struct {
 			State *bool  `json:"state"`

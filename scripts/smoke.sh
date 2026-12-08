@@ -101,41 +101,57 @@ body=$(get "$BASE/manual.html")
 ver=$(printf '%s' "$body" | grep -o '版本 v[0-9][0-9A-Za-z.-]*' | head -1)
 [ -n "$ver" ] && ok B04_manual "$ver" || no B04_manual "无版本号"
 
-# ---------- 取一个 pickcode ----------
+# ---------- 取一个 pickcode / 一条播放地址 ----------
 PC="${PICKCODE:-}"
+PLAYURL="${PLAY_URL:-}"
+STRMFILE=""
 if [ -z "$PC" ]; then
   f=$(find "$STRM_DIR" -maxdepth 4 -name '*.strm' -print -quit 2>/dev/null)
   if [ -n "$f" ]; then
-    content=$(head -c 512 "$f" 2>/dev/null)
+    STRMFILE="$f"
+    content=$(head -c 4096 "$f" 2>/dev/null)
+    # 兼容两种 strm：/play/<pickcode> 与 /p/<hash>[.ext][?k=]
+    PLAYURL=$(printf '%s' "$content" | sed -n 's#^https\?://[^/]*\(/.*\)$#\1#p' | head -1)
+    PLAYURL=$(printf '%s' "$PLAYURL" | tr -d '\r\n')
     PC=$(printf '%s' "$content" | sed -n 's#.*/[a-z]*/\([A-Za-z0-9]\{6,\}\)\.[A-Za-z0-9]\{2,4\}.*#\1#p' | head -1)
   fi
 fi
+if [ -z "$PLAYURL" ] && [ -n "$PC" ]; then
+  PLAYURL="/play/$PC.mkv"
+fi
+# strm 里的路径是原样中文/空格，curl 不接受裸空格：按客户端行为编码后再请求
+if [ -n "$PLAYURL" ]; then
+  PLAYURL=$(python3 - "$PLAYURL" <<'PY'
+import sys, urllib.parse
+u = sys.argv[1]
+p = urllib.parse.urlsplit(u)
+print(urllib.parse.urlunsplit(("", "", urllib.parse.quote(p.path, safe="/:@!$&'()*+,;=~"), p.query, "")))
+PY
+)
+fi
 
-if [ -z "$PC" ]; then
-  no B05_play_302 "找不到 pickcode（可用 PICKCODE=xxx 指定）"
+if [ -z "$PLAYURL" ]; then
+  no B05_play_302 "找不到可播放的 strm（可用 PICKCODE=xxx 指定）"
   no B06_stream_1mb "同上"
 else
   # ---------- B05 ----------
-  out=$(curl -s -m "$CURL_TIMEOUT" -b "$JAR" "${AUTH[@]}" -o /dev/null -w '%{http_code}|%{redirect_url}' "$BASE/play/$PC.mkv" 2>/dev/null)
+  out=$(curl -s -m "$CURL_TIMEOUT" -b "$JAR" "${AUTH[@]}" -o /dev/null -w '%{http_code}|%{redirect_url}' "$BASE$PLAYURL" 2>/dev/null)
   hc=${out%%|*}
   loc=${out#*|}
   if [ "$hc" = "302" ] && printf '%s' "$loc" | grep -q '115cdn.net'; then
-    ok B05_play_302 "302 → $(printf '%s' "$loc" | cut -d/ -f3)"
+    ok B05_play_302 "302 → $(printf '%s' "$loc" | cut -d/ -f3)（$(printf '%s' "$PLAYURL" | cut -d/ -f2)）"
   else
-    no B05_play_302 "HTTP $hc loc=${loc:0:60}"
+    no B05_play_302 "HTTP $hc loc=${loc:0:60} url=$PLAYURL"
   fi
 
   # ---------- B06 中转模式已下线（/stream 必须 404） ----------
-if [ -z "$PC" ]; then
-  no B06_stream_removed "找不到 pickcode"
-else
-  c=$(code "$BASE/stream/$PC.mkv")
+  # 新格式的 strm 里没有 pickcode，用一个不存在的标识即可：/stream/ 对任何路径都必须是 404
+  c=$(code "$BASE/stream/${PC:-notexist}.mkv")
   if [ "$c" = "404" ]; then
     ok B06_stream_removed "已下线（404）"
   else
     no B06_stream_removed "期望 404，实际 $c"
   fi
-fi
 fi
 # ---------- B07 ----------
 c=$(code "$PROXY/localplayer.js")
@@ -249,8 +265,12 @@ EOF
     else
       BPASS='Smoke-Pass-2026'
       BADIP='203.0.113.9'
+      # 新装默认账号 admin/admin，先登录才能改配置
+      BANJAR="$TDIR/admin.jar"
+      curl -s -m "$CURL_TIMEOUT" -c "$BANJAR" -o /dev/null \
+        --data-urlencode "user=admin" --data-urlencode "pass=admin" "$TBASE/login" 2>/dev/null
       # 登录配置交给服务端算哈希，脚本不碰 PBKDF2
-      curl -s -m "$CURL_TIMEOUT" -o /dev/null -X POST -H 'Content-Type: application/json' \
+      curl -s -m "$CURL_TIMEOUT" -b "$BANJAR" -o /dev/null -X POST -H 'Content-Type: application/json' \
         -d "{\"login_user\":\"smoke\",\"login_pass\":\"$BPASS\",\"trust_proxy\":true,\"session_days\":1}" \
         "$TBASE/api/config" 2>/dev/null
       sleep 0.3
@@ -293,6 +313,34 @@ EOF
     fi
   fi
 fi
+
+# ---------- B14 本地目录树只保留 2 棵 ----------
+TREE_DIR="${TREE_DIR:-/data/app/gateway/tree}"
+if [ -d "$TREE_DIR" ]; then
+  n=$(find "$TREE_DIR" -maxdepth 1 -name 'tree-*.txt' 2>/dev/null | wc -l)
+  if [ "$n" -le 2 ]; then ok B14_tree_keep "本地目录树 $n 棵（≤2）"
+  else no B14_tree_keep "目录树 $n 棵，超过 2"; fi
+else
+  echo "  SKIP  B14_tree_keep                  还没有目录树"
+fi
+
+# ---------- B15 进度字段 ----------
+body=$(get "$BASE/api/status")
+if printf '%s' "$body" | grep -q '"progress_pct"'; then
+  ok B15_progress_field "有 progress_pct"
+else
+  no B15_progress_field "缺 progress_pct"
+fi
+
+# ---------- B16 增量水位 ----------
+WM="${WM_FILE:-/data/app/gateway/life-watermark.json}"
+if [ -f "$WM" ]; then ok B16_watermark "水位文件存在"
+else echo "  SKIP  B16_watermark                  还没有跑过增量"; fi
+
+# ---------- B17 /p 路由（不存在的 hash 应为 404） ----------
+c=$(code "$BASE/p/ffffffffffff.mkv")
+if [ "$c" = "404" ]; then ok B17_path_route "未知 hash → 404"
+else no B17_path_route "期望 404，实际 $c"; fi
 
 # ---------- 汇总 ----------
 echo

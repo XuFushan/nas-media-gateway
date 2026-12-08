@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -107,9 +108,12 @@ func (a *App) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 		"allow_transcode": cfg.Emby.AllowTranscode,
 		"sign_strm":       cfg.Auth.SignStrm,
 		"local_root":      localRoot,
+		// 路径型播放开关
+		"play_mode":       cfg.Strm.PlayMode,
 		"log_requests":    cfg.Log.Requests,
 		"log_probe":       cfg.Log.Probe,
 		"log_upstream":    cfg.Log.Upstream,
+		"log_retain_days": cfg.Log.RetainDays,
 		// 登录设置：只下发账号与开关，哈希永远不出服务端
 		"login_user":    cfg.Security.LoginUser,
 		"login_enabled": loginEnabled(cfg),
@@ -217,8 +221,33 @@ func (a *App) collectChanges(cfg *Config, oldSched ScheduleSpec, oldMode string,
 func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	var in map[string]any
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil {
+		a.logf("[CFG] 保存被拒绝：请求体不是合法 JSON｜%v", err)
 		http.Error(w, "bad json", 400)
 		return
+	}
+
+	// 保存目录：允许任意绝对路径，先建目录并做一次写测试，失败直接拒绝保存
+	var outDirPre string
+	if v, ok := in["out_dir"].(string); ok {
+		p := strings.TrimSpace(v)
+		if p != "" {
+			p = filepath.Clean(p)
+			if !filepath.IsAbs(p) || p == "/" {
+				http.Error(w, "保存目录必须是绝对路径", http.StatusBadRequest)
+				return
+			}
+			if err := os.MkdirAll(p, 0o755); err != nil {
+				http.Error(w, "保存目录无法创建："+err.Error(), http.StatusBadRequest)
+				return
+			}
+			probe := filepath.Join(p, ".dsh-write-test")
+			if err := os.WriteFile(probe, []byte("ok"), 0o600); err != nil {
+				http.Error(w, "保存目录不可写："+err.Error(), http.StatusBadRequest)
+				return
+			}
+			_ = os.Remove(probe)
+			outDirPre = p
+		}
 	}
 
 	// 登录设置（方案 B）：先在锁外完成校验和 PBKDF2（约 0.5 秒，不能占着写锁），
@@ -259,6 +288,7 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if validationErr != "" {
+		a.logf("[CFG] 保存被拒绝：%s", validationErr)
 		http.Error(w, validationErr, http.StatusBadRequest)
 		return
 	}
@@ -269,6 +299,10 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	cfg := a.cfg
 	cfg.Security.LoginUser, cfg.Security.LoginPassHash = newUser, newHash
+	if _, ok := in["login_user"]; ok {
+		// 用户主动设置过登录（包括关闭），之后不再自动塞回默认 admin/admin
+		cfg.Security.LoginInitialized = true
+	}
 
 	// 拍一份旧值快照，保存后比对出「改了哪些」，写进日志
 	oldSched := cfg.Schedule
@@ -371,10 +405,15 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	if v := get("public_base"); v != "" {
 		cfg.Strm.PublicBase = strings.TrimRight(v, "/")
 	}
+	if outDirPre != "" {
+		cfg.Strm.OutDir = outDirPre
+		localRoot = outDirPre
+	}
 	if v := get("out_dir"); v != "" {
-		p := filepath.Clean(v)
-		if p == localRoot || strings.HasPrefix(p, localRoot+"/") {
+		// 保存目录允许任意绝对路径（宿主机/容器里可写即可），不再限制在 /strm 下
+		if p := filepath.Clean(v); filepath.IsAbs(p) && p != "/" {
 			cfg.Strm.OutDir = p
+			localRoot = p
 		}
 	}
 	if v := get("root_cid"); v != "" {
@@ -482,6 +521,9 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	if v, ok := in["log_upstream"].(bool); ok {
 		cfg.Log.Upstream = v
 	}
+	if v, ok := in["log_retain_days"].(float64); ok && v >= 1 && v <= 365 {
+		cfg.Log.RetainDays = int(v)
+	}
 	if v, ok := in["watch_enabled"].(bool); ok {
 		cfg.Watch.Enabled = v
 	}
@@ -493,6 +535,11 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if v, ok := in["prune"].(bool); ok {
 		cfg.Strm.Prune = v
+	}
+	if v, ok := in["play_mode"].(string); ok {
+		_ = v
+		// 项目约定：strm 固定使用路径索引模式，不使用 pickcode
+		cfg.Strm.PlayMode = "path"
 	}
 	if v, ok := in["password"].(string); ok {
 		cfg.UI.Password = v
@@ -511,6 +558,7 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	err := saveConfig(a.cfgPath, cfg)
 	a.mu.Unlock()
 	if err != nil {
+		a.logf("[CFG] 配置写入失败｜%s｜%v", a.cfgPath, err)
 		http.Error(w, err.Error(), 500)
 		return
 	}
@@ -530,6 +578,7 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		a.logf("[CFG] %s", line)
 	}
 	a.logf("[CFG] 配置已保存")
+	a.wakeScheduler()
 	writeJSON(w, map[string]any{"ok": true})
 }
 

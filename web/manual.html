@@ -108,7 +108,7 @@
 
   <main>
     <h1>影视管理平台 · 使用说明书</h1>
-    <div class="subtitle">版本 v2.0.0-alpha.39 &nbsp;·&nbsp; 适用地址 <code>http://192.168.5.10:9527</code></div>
+    <div class="subtitle">版本 v2.0.0-alpha.43 &nbsp;·&nbsp; 适用地址 <code>http://192.168.5.10:9527</code></div>
 
     <!-- ============ 1 ============ -->
     <h2 id="s1">1. 这是什么</h2>
@@ -185,6 +185,20 @@
       <li>明文只在<b>当前浏览器页面</b>里显示，不会写进日志，也不会出现在任何接口的返回里（除非主动点这一下）</li>
     </ul>
     <p>用来核对「这条到底是不是我想要的那个账号」。<b>Emby 服务器的 API Key</b> 同样是这个机制。</p>
+
+    <h4>凭据健康检测（每张卡片的「检测」按钮）</h4>
+    <p>每张凭据卡片右上角有一个<b>「检测」</b>按钮，点一下会真的去列一次网盘根目录：</p>
+    <table>
+      <tr><th>结果</th><th>含义</th></tr>
+      <tr><td>🟢 正常</td><td>凭据可用；鼠标悬停能看到「列目录 N 项 · 耗时 Xms」</td></tr>
+      <tr><td>🟡 异常</td><td>凭据失效、被限流或网络不通，悬停看具体原因</td></tr>
+      <tr><td>未检测</td><td>刚打开页面，还没点过</td></tr>
+    </table>
+    <div class="note">
+      <b>它不影响任何数据</b>
+      检测只是读一次目录，不写盘、不改配置。但每次点击都会消耗一次 115 接口调用，不需要频繁点。
+      <b>「115 开放平台」那张特别重要</b>：生成时下载目录树、删除云端文件都依赖它，它失效时生成会直接报错。
+    </div>
 
     <p><b>可选的客户端：</b></p>
     <table>
@@ -299,6 +313,7 @@
       <tr><td><b>定时生成</b></td><td>四种模式：<b>每天</b>、<b>每周</b>、<b>每隔</b> N 小时、<b>关闭</b>（不自动生成）。详见下方说明。</td></tr>
       <tr><td><b>实时监控</b></td><td>开启后改用「扫描间隔」高频轮询，网盘一有增删就同步到本地。详见下方说明。</td></tr>
       <tr><td><b>扫描间隔</b></td><td>单位<b>秒</b>，最小 60，默认 300。实时监控开启时按这个周期扫描。</td></tr>
+      <tr><td><b>日志保留天数</b></td><td>按天切割的日志文件保留多少天，默认 30，范围 1–365。每天写一个 <code>YYYY-MM-DD.log</code>。</td></tr>
       <tr><td><b>清理失效 strm</b></td><td>开启后，115 上已删除的文件对应的本地 strm 会被一并清掉，同时删除空目录。</td></tr>
     </table>
     <div class="note">
@@ -306,13 +321,62 @@
       程序按 115 上的目录层级原样生成，不做任何裁剪。想让本地结构更扁平，就在「网盘路径」里直接选到更深的目录作为起点。
     </div>
 
+    <h4>三种生成方式（v2.0.0-alpha.43 起）</h4>
+    <table>
+      <tr><th>方式</th><th>怎么走</th><th>耗时 / 成本</th></tr>
+      <tr><td><b>手动生成</b></td><td>在网盘路径里导出「目录树 txt」→ 下载到本地 <code>tree/</code> → 删掉云端那份 → 按树生成/清理 strm</td><td>约 8–20 秒，4–6 次接口调用（与库大小无关）</td></tr>
+      <tr><td><b>定时生成</b></td><td>同上，只是由定时器触发</td><td>同上</td></tr>
+      <tr><td><b>实时监控</b></td><td>每 N 秒拉一次「115 最近操作」：<b>新增</b>直接写 strm（秒级）；<b>删除</b>因为 115 不给原目录，自动转一次全量目录树校准</td><td>每轮 1 次调用；删除校准 8–15 秒</td></tr>
+    </table>
+    <div class="note">
+      <b>为什么不再逐个目录扫</b>
+      旧方式是每个目录调一次列表接口（1,700 个目录要 1,700 次调用、十几分钟）。现在用 115 自己的「导出目录树」能力，<b>整棵库一两次调用就拿到</b>，strm 里的播放地址只依赖「凭据 + 路径」，不需要提前知道文件 ID。
+    </div>
+    <div class="note warn">
+      <b>回收站</b>
+      每次生成会先在你的网盘目录里导出目录树 txt，下载后<b>立即删除云端那份</b>。115 的删除是移入回收站，长期使用会积累这些小 txt，<b>建议定期清空回收站</b>（不影响任何媒体文件）。
+    </div>
+
+    <h4>生成日志怎么看</h4>
+    <pre><code>[GEN] 开始生成 Strm｜监控路径：/云下载｜保存目录：/data/strm｜方式：目录树
+[GEN] 已发起目录树导出｜监控路径：/云下载
+[GEN] 目录树已生成：根目录20261207200718_目录树.txt（182530 字节）
+[GEN] 目录树已下载：tree-20261207-200719.txt（2495 行），云端文件已删除=true
+[STRM] 已生成 /data/strm/电影/某片.strm
+[GEN] 生成完成｜监控路径：/云下载｜耗时：8.0 秒｜成功：0｜失败：0｜跳过：848｜移除：1</code></pre>
+    <ul>
+      <li><b>成功</b>＝本次新建或改写的 strm 数，<b>失败</b>＝写盘出错数，<b>跳过</b>＝内容没变、没动它，<b>移除</b>＝按新目录树清理掉的数量</li>
+      <li>逐条 <code>[STRM]</code> 日志最多显示 200 条，避免首次全量刷屏；总数看汇总行</li>
+      <li>被移除的文件不直接删，而是进 <code>trash/&lt;时间戳&gt;/</code>，保留最近 3 轮</li>
+    </ul>
+
+    <h4>空目录会自动清理</h4>
+    <p>换过网盘路径之后，旧结构会留下一堆<b>空文件夹</b>（Emby 里看起来像"还在读旧数据"）。现在每次生成、清理完 strm 后，会自动把<b>确实为空</b>的目录删掉，并记一行 <code>[GEN] 清理空目录 N 个</code>。</p>
+    <div class="note">
+      <b>安全边界</b>
+      只删「目录里既没有文件、也没有子目录」的空壳；有内容的目录和保存根目录一律不动。这一步只在「清理失效 strm」开启时执行。
+    </div>
+
+    <h4>strm 里写的是什么地址</h4>
+    <pre><code>http://192.168.5.10:9527/api/strm/Cookie_2/电影/华语电影/流浪地球2 (2023)/The Wandering Earth 2 (2023) - 2160p.mkv</code></pre>
+    <ul>
+      <li><b>中文、空格、括号全部原样保留</b>，不做百分号编码（播放器会自己编码后再请求）</li>
+      <li>URL 里带的是<b>凭据名 + 网盘路径</b>，不含 pickcode；播放时由网关把路径换算成 115 的文件 ID</li>
+      <li>极少数超长路径（URL &gt; 2000 字符）会自动改用 <code>/p/&lt;hash&gt;</code> 短链，效果一样</li>
+    </ul>
+    <div class="note warn">
+      <b>首次播放会慢一点，属预期</b>
+      因为 URL 里只有路径，第一次播放要逐级列目录找文件 ID（约 1–1.5 秒），之后同一条路径是毫秒级。
+      网关会把「目录 → 目录 ID」缓存到 <code>dir-index.json</code>，所以<b>同一部剧的其它集</b>通常只要 0.4 秒左右。
+    </div>
+
     <h4>实时监控 —— 网盘增删自动同步</h4>
-    <p>115 没有推送机制（webhook），所以「实时」的本质是<b>高频轮询比对</b>：程序每隔「扫描间隔」秒遍历一次网盘目录，和本地 strm 对比，然后：</p>
+    <p>115 没有推送机制（webhook），「实时」的本质是低频轮询它的「最近操作」接口（每轮 1 次调用），只处理配置目录下的视频增删：</p>
     <table>
       <tr><th>网盘侧变化</th><th>本地动作</th></tr>
-      <tr><td>新增视频文件</td><td>生成对应的新 strm</td></tr>
-      <tr><td>文件被删除</td><td>删掉对应 strm（需开启「清理失效 strm」）</td></tr>
-      <tr><td>文件重命名 / 移动</td><td>旧 strm 删除、新路径新建</td></tr>
+      <tr><td>新增视频文件</td><td>按事件里的路径直接生成 strm（秒级）</td></tr>
+      <tr><td>文件被删除</td><td>自动做一次全量目录树校准，再清理对应 strm</td></tr>
+      <tr><td>文件重命名 / 移动</td><td>新路径生成新 strm，旧路径在下一次全量校准时清理</td></tr>
       <tr><td>无变化</td><td><b>什么都不做</b>，不写盘、不打扰 Emby</td></tr>
     </table>
     <ul>
@@ -454,6 +518,18 @@
       <li>其余请求（网页、封面、API）原样转发给 Emby</li>
     </ul>
 
+    <div class="note">
+      <b>PlaybackInfo 改写：只让客户端走 DirectPlay</b>
+      反代会拦截 <code>POST …/PlaybackInfo</code>，把结果改成：
+      <ul>
+        <li><code>Path</code> = 我们写进 strm 的 302 地址（原始中文 URL）</li>
+        <li><code>SupportsDirectPlay = true</code>、<code>SupportsDirectStream = false</code>、<code>SupportsTranscoding = false</code></li>
+        <li>删掉 <code>TranscodingUrl</code> 和 <code>DirectStreamUrl</code></li>
+      </ul>
+      原因是 strm 只是一行指针，如果客户端去请求 Emby 的 <code>/videos/{id}/original.mkv</code>，Emby 会返回 <b>500 Forbidden</b>（日志里会看到"反代上游 500"），起播会卡住。
+      <b>升级后第一次播放请把客户端退出重开</b>，让它重新拉一次 PlaybackInfo，旧的缓存里还写着"支持直传"。
+    </div>
+
     <div class="note warn">
       <b>前提</b>
       <ul>
@@ -521,6 +597,12 @@
     <p>右侧的状态胶囊会显示：<span class="kbd">空闲</span> <span class="kbd">运行中</span> <span class="kbd">上次失败</span>。</p>
     <p>「测试连接」会真的去列一次 115 的根目录，用来确认 cookie 还有效，不会改动任何文件。</p>
 
+    <div class="note warn">
+      <b>目录树与回收站</b>
+      手动/定时生成会先在网盘目录里导出一份「目录树 txt」，下载到本地后随即删除云端那份。
+      115 的删除是<b>移入回收站</b>，长期使用会在回收站里积累这些 txt，<b>建议定期清空回收站</b>（不会影响任何媒体文件）。
+    </div>
+
     <h3 id="s46">4.6 安全（登录与封禁）</h3>
     <p>面板一旦放到公网，第一件事是到「安全」页设一套账号密码。启用之后，<b>除下表放行路径外</b>，所有页面与接口都必须登录。</p>
     <table>
@@ -585,6 +667,27 @@ sudo docker compose up -d --force-recreate gateway</code></pre>
       <tr><td><code>[ERR]</code></td><td>各类错误（取链失败、限流、写盘失败）</td></tr>
       <tr><td><code>[CACHE]</code></td><td>同目录预取</td></tr>
       <tr><td><code>[DBG]</code></td><td>诊断日志（默认关闭，需开开关）</td></tr>
+      <tr><td><code>[WARN]</code></td><td>不算故障但值得注意（如播放地址已失效、Emby 封面 5xx 汇总）</td></tr>
+      <tr><td><code>[STRM]</code></td><td>逐条 strm 生成（最多 200 条，防止刷屏）</td></tr>
+      <tr><td><code>[WATCH]</code></td><td>增量同步：无新事件、增量完成、转全量校准</td></tr>
+      <tr><td><code>[HTTP]</code></td><td>访问日志（仅在「日志-请求」开关打开时记录）</td></tr>
+    </table>
+    <div class="note">
+      <b>日志级别看前缀</b>
+      <code>[ERR</code> → 错误（红色）、<code>[WARN</code> → 警告（黄色）、其余为普通信息。
+      页面上按前缀着色，不再靠关键字猜级别。
+    </div>
+
+    <h3>几个常见日志怎么读</h3>
+    <table>
+      <tr><th>日志</th><th>说明</th></tr>
+      <tr><td><code>[PLAY] 路径解析成功 …｜耗时 1234ms</code></td><td>把 URL 里的路径换算成 115 文件 ID 用了多久；首次通常 1–1.5 秒，同剧其它集约 0.4 秒</td></tr>
+      <tr><td><code>[PLAY] 已预热同目录 N 个文件的 pickcode</code></td><td>顺手把这个目录里其它视频的 ID 也缓存了，追剧时后续集数秒开</td></tr>
+      <tr><td><code>[PLAY] 302｜某片｜cdnfhnfile.115cdn.net｜…</code></td><td>成功换到 115 直链并跳转。同一部片一次播放可能出现两条：一条是 Emby 服务器探测（UA 为 <code>Lavf</code>），一条是客户端真实播放</td></tr>
+      <tr><td><code>[WARN] 播放地址不存在｜…</code></td><td>strm 里的路径在当前网盘路径下找不到（换过路径/文件被改名）。重新生成一次 strm 即可</td></tr>
+      <tr><td><code>[WARN] 反代上游 5xx｜过去 1 分钟封面/背景图 N 条</code></td><td>客户端在请求"已删除条目"的封面，Emby 返回 5xx。按分钟汇总，扫一次 Emby 库就会减少</td></tr>
+      <tr><td><code>[WATCH] 无新事件｜水位 …</code></td><td>增量监控正常（10 分钟最多一条，证明监控还活着）</td></tr>
+      <tr><td><code>[WATCH] 检测到需要全量校准的变更…</code></td><td>遇到文件夹/改名/移动/删除，自动转一次全量目录树校准</td></tr>
     </table>
     <div class="note">
       <b>为什么用全角竖线</b>
@@ -895,6 +998,19 @@ systemctl status wol-keep.timer</code></pre>
       <li>Emby 容器的 <code>HTTPS_PROXY</code> 没生效——TMDB 在国内直连不通</li>
       <li>在 NAS 上验证：<code>curl -x http://127.0.0.1:7890 -o /dev/null -w '%{http_code}' https://api.themoviedb.org/3/configuration</code>，返回 <code>401</code> 就说明通路正常（401 只是缺 API Key）</li>
     </ul>
+
+    <h3>点播放一直转圈、很久才出画面</h3>
+    <ol>
+      <li><b>首次播放新路径</b>本来就要 1–1.5 秒（逐级列目录找文件 ID），同一条路径第二次是毫秒级</li>
+      <li>如果日志里有 <code>[ERR] 反代上游 500｜GET /emby/videos/…/original.mkv</code>：这是客户端走了 Emby 的"直传"接口。现在反代已禁用 DirectStream，<b>把播放器退出重开</b>让它重新拉一次 PlaybackInfo 即可</li>
+      <li>如果日志里是 <code>[ERR] 路径解析失败</code>：说明 strm 里的路径在当前网盘路径下不存在，重新生成一次 strm</li>
+    </ol>
+
+    <h3>换了网盘路径之后，Emby 里还显示旧的目录</h3>
+    <p>旧结构留下的<b>空文件夹</b>。现在每次生成都会自动清理空目录；如果还看到，检查日志有没有 <code>[GEN] 清理空目录 N 个</code>，并在 Emby 里点一次「扫描媒体库」。</p>
+
+    <h3>日志里出现「封面/背景图请求 5xx」</h3>
+    <p>不是故障。客户端在请求<b>已删除条目</b>的封面，Emby 会返回 5xx（它内部空指针，正常应返回 404）。这类请求已按分钟汇总成一条，扫一次 Emby 库后会明显减少。</p>
 
     <h3>改了「对外地址」没生效</h3>
     <p>这两个字段是<b>烧进 strm 文件</b>的，改完必须重新点一次「立即生成 strm」。</p>
