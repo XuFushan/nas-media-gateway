@@ -108,7 +108,7 @@
 
   <main>
     <h1>影视管理平台 · 使用说明书</h1>
-    <div class="subtitle">版本 v2.0.0-alpha.43 &nbsp;·&nbsp; 适用地址 <code>http://192.168.5.10:9527</code></div>
+    <div class="subtitle">版本 <span id="manVer">v2.0.0</span> &nbsp;·&nbsp; 适用地址 <code>http://192.168.5.10:9527</code></div>
 
     <!-- ============ 1 ============ -->
     <h2 id="s1">1. 这是什么</h2>
@@ -1110,6 +1110,15 @@ function spy(){
 }
 window.addEventListener('scroll', spy, {passive:true});
 spy();
+</script>
+
+<script>
+(async function(){
+  try{
+    const r = await fetch('/api/status', {credentials:'same-origin'});
+    if (r.ok){ const d = await r.json(); if (d.version) document.getElementById('manVer').textContent = 'v' + d.version; }
+  }catch(e){}
+})();
 </script>
 </body>
 </html>

@@ -362,7 +362,7 @@
     </nav>
     <div class="side-foot">
       <a class="logout" id="btnLogout">⇥ 退出登录</a>
-      v2.0.0-alpha.43 · Go 静态编译<br>内存约 5 MB
+      <span id="footVer">v2.0.0</span> · Go 静态编译<br>内存约 5 MB
     </div>
   </aside>
 
@@ -1205,6 +1205,8 @@ async function loadGw(){
   if (!CONFIG_VIEWS.includes(curView)) return;
   try{
     const s = await api('/api/status');
+  const fv = document.getElementById('footVer');
+  if (fv && s.version) fv.textContent = 'v' + s.version;
     $('gwStrm').textContent = 'strm ' + s.strm_count + ' 个';
 
     const ts = $('taskState');
