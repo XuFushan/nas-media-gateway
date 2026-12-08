@@ -98,7 +98,7 @@ fi
 
 # ---------- B04 ----------
 body=$(get "$BASE/manual.html")
-ver=$(printf '%s' "$body" | grep -o '版本 v[0-9][0-9A-Za-z.-]*' | head -1)
+ver=$(printf '%s' "$body" | grep -o 'id="manVer"[^>]*>[^<]*' | sed 's/.*>//' | head -1)
 [ -n "$ver" ] && ok B04_manual "$ver" || no B04_manual "无版本号"
 
 # ---------- 取一个 pickcode / 一条播放地址 ----------
