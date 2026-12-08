@@ -1631,7 +1631,7 @@ function renderCookies(){
       el.querySelector('.ck-vlabel').textContent = isOpen ? 'Token' : 'Cookie 值';
       valIn.placeholder = c.set
         ? '已保存，留空表示不修改'
-        : (isOpen ? '粘贴 refresh_token（不是 access_token；access_token 约 2 小时过期）' : '粘贴完整 cookie');
+        : (isOpen ? '粘贴 115 开放平台的 refresh_token（不是 access_token；扫码只用于网页 Cookie）' : '粘贴完整 cookie');
       eye.style.display = c.set ? '' : 'none';
       maskNow();
     };

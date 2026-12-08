@@ -74,6 +74,10 @@ func isMaskValue(v string) bool {
 	if s == "" {
 		return true
 	}
+	// 界面回传的掩码形如 "b59b36…****"，包含省略号或连续星号
+	if strings.Contains(s, "…") || strings.Contains(s, "****") || strings.Contains(s, "••••") {
+		return true
+	}
 	for _, r := range s {
 		switch r {
 		case '*', '•', '…', '.':
