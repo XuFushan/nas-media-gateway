@@ -265,7 +265,7 @@ func (a *App) applyEmbyProxy() {
 			continue
 		}
 		if prev, ok := used[port]; ok {
-			a.logf("[ERR] 服务器 %s 与 %s 的反代端口重复（%d），已跳过；每台服务器必须用不同端口", s.Name, prev, port)
+			a.logf("[SVC] 端口 %d 已被服务器 %s 使用，%s 跳过（同一端口只服务第一台启用的服务器）", port, prev, s.Name)
 			continue
 		}
 		used[port] = s.Name

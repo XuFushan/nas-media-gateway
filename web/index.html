@@ -972,7 +972,7 @@ async function coverOpen(){
     });
     const cur = d.server || (d.servers || [])[0] || '';
     if (cur) sel.value = cur;
-    sel.onchange = () => { setDirty(true); coverApplyServer(sel.value); };
+    sel.onchange = () => { coverApplyServer(sel.value); };
     await coverApplyServer(cur, d.libraries);
   } catch (e) {
     $('coverRes').innerHTML = '<span style="color:var(--err)">读取失败：' + e.message + '</span>';
@@ -1319,7 +1319,7 @@ async function loadConfig(){
     setSeg('watchSeg', c.watch_enabled ? 'true' : 'false');
     $('watchSec').value = c.watch_sec || 300;
     $('logDays').value = c.log_retain_days || 30;
-    if (c.proxy_port) $('proxyPortTag').textContent = c.proxy_port;
+    if (c.proxy_port) globalProxyPort = c.proxy_port;
     // 播放反代
     cfgReady = true;
     setDirty(false);
@@ -1791,7 +1791,7 @@ function renderEmby(){
         </div>
         <div class="field">
           <label>反代端口</label>
-          <input type="number" class="em-port" min="0" max="65535" placeholder="全局端口">
+          <input type="number" class="em-port" min="0" max="65535" placeholder="留空=全局端口；多台同端口时第一台生效">
         </div>
         <div class="field">
           <label>启用</label>
