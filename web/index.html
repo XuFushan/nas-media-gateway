@@ -603,7 +603,7 @@
       <section class="panel">
         <div class="phead">
           <h2>媒体服务器</h2>
-          <span class="sub">生成完成后自动通知刷新</span>
+          <span class="sub">修改后点页面底部「保存」生效 · 生成完成后自动通知刷新</span>
         </div>
         <div class="pbody">
           <div id="embyList"></div>
@@ -1786,7 +1786,7 @@ function renderEmby(){
         </div>
         
         <div class="field">
-          <label>strm 前缀</label>
+          <label>strm 前缀（Emby 内路径）</label>
           <input type="text" class="em-prefix" placeholder="/mnt/strm">
         </div>
         <div class="field">
@@ -1813,8 +1813,8 @@ function renderEmby(){
     };
     el.querySelector('.em-prefix').value = s.strm_prefix || '/mnt/strm';
     const portIn = el.querySelector('.em-port');
-    portIn.value = s.proxy_port ? String(s.proxy_port) : '';
-    portIn.placeholder = '默认 ' + globalProxyPort;
+    portIn.value = String(s.proxy_port || globalProxyPort);
+    portIn.placeholder = '';
 
     const pill = el.querySelector('.pill');
     const paintPill = () => {
@@ -1824,9 +1824,10 @@ function renderEmby(){
     paintPill();
 
     const keyIn = el.querySelector('.em-key');
-    // 永远留空：留空保存 = 不修改，粘贴新值 = 覆盖
-    keyIn.value = '';
-    keyIn.placeholder = s.set ? '已保存 · 留空表示不修改' : '粘贴 Emby API Key';
+    // 已保存的 Key 显示密文；直接输入新值即可覆盖
+    keyIn.value = s.set ? (s.masked || '') : '';
+    keyIn.classList.toggle('masked', !!s.set);
+    keyIn.placeholder = s.set ? '' : '粘贴 Emby API Key';
     keyIn.oninput = () => setDirty(true);
 
     // 小眼睛：向服务端要明文 API Key
@@ -1887,7 +1888,7 @@ function collectEmby(){
       enabled: !!st.enabled,
 
       strm_prefix: el.querySelector('.em-prefix').value.trim() || '/mnt/strm',
-      proxy_port: parseInt(el.querySelector('.em-port').value || '0', 10) || 0
+      proxy_port: (function(){ const v = parseInt(el.querySelector('.em-port').value || '0', 10) || 0; return v === globalProxyPort ? 0 : v; })()
     };
   });
 }
