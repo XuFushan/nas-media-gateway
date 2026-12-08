@@ -1631,7 +1631,7 @@ function renderCookies(){
       el.querySelector('.ck-vlabel').textContent = isOpen ? 'Token' : 'Cookie 值';
       valIn.placeholder = c.set
         ? '已保存，留空表示不修改'
-        : (isOpen ? '粘贴 refresh_token（长期有效）' : '粘贴完整 cookie');
+        : (isOpen ? '粘贴 refresh_token（不是 access_token；access_token 约 2 小时过期）' : '粘贴完整 cookie');
       eye.style.display = c.set ? '' : 'none';
       maskNow();
     };
@@ -1786,10 +1786,6 @@ function renderEmby(){
         </div>
         
         <div class="field">
-          <label>strm 前缀（Emby 内路径）</label>
-          <input type="text" class="em-prefix" placeholder="/mnt/strm">
-        </div>
-        <div class="field">
           <label>反代端口</label>
           <input type="number" class="em-port" min="0" max="65535" placeholder="留空=全局端口；多台同端口时第一台生效">
         </div>
@@ -1811,7 +1807,6 @@ function renderEmby(){
       el.querySelector('.em-title').textContent = s.name;
       setDirty(true);
     };
-    el.querySelector('.em-prefix').value = s.strm_prefix || '/mnt/strm';
     const portIn = el.querySelector('.em-port');
     portIn.value = String(s.proxy_port || globalProxyPort);
     portIn.placeholder = '';
@@ -1887,7 +1882,6 @@ function collectEmby(){
       api_key: k,
       enabled: !!st.enabled,
 
-      strm_prefix: el.querySelector('.em-prefix').value.trim() || '/mnt/strm',
       proxy_port: (function(){ const v = parseInt(el.querySelector('.em-port').value || '0', 10) || 0; return v === globalProxyPort ? 0 : v; })()
     };
   });

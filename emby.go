@@ -107,9 +107,45 @@ func (a *App) itemPath(srv EmbyServer, token, id string) string {
 	return found
 }
 
-// strmLocalPath 把 Emby 里的 strm 路径换算成容器内可读的本地路径
+// strmLocalPath 把 Emby 里的 strm 路径换算成容器内可读的本地路径。
+// 服务器配置了 strm 前缀就先用它；对不上时按路径层级自动探测（兼容 Emby 挂载点变化）。
 func (a *App) strmLocalPath(cfg *Config, srv EmbyServer, p string) string {
-	prefix := strings.TrimSuffix(srv.StrmPrefix, "/")
+	p = filepath.ToSlash(strings.TrimSpace(p))
+	tryPrefix := func(prefix string) string {
+		prefix = strings.TrimSuffix(strings.TrimSpace(prefix), "/")
+		if prefix == "" {
+			return ""
+		}
+		if p != prefix && !strings.HasPrefix(p, prefix+"/") {
+			return ""
+		}
+		rel := strings.TrimPrefix(strings.TrimPrefix(p, prefix), "/")
+		if rel == "" {
+			return ""
+		}
+		q := filepath.Join(cfg.Strm.OutDir, filepath.FromSlash(rel))
+		if st, err := os.Stat(q); err == nil && !st.IsDir() {
+			return q
+		}
+		return ""
+	}
+
+	if srv.StrmPrefix != "" {
+		if q := tryPrefix(srv.StrmPrefix); q != "" {
+			return q
+		}
+	}
+	// 自动探测：从根到各层目录依次当前缀试，命中真实存在的文件即采用
+	for i := 1; i < len(p); i++ {
+		if p[i] != '/' {
+			continue
+		}
+		if q := tryPrefix(p[:i]); q != "" {
+			return q
+		}
+	}
+	// 兜底：按配置前缀拼接（即使文件暂时不存在也返回，便于日志排查）
+	prefix := strings.TrimSuffix(strings.TrimSpace(srv.StrmPrefix), "/")
 	rel := strings.TrimPrefix(strings.TrimPrefix(p, prefix), "/")
 	if rel == "" {
 		return ""

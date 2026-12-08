@@ -258,12 +258,7 @@ func (c *Config) applyDefaults() {
 	if c.EmbyProxy.StrmPrefix == "" {
 		c.EmbyProxy.StrmPrefix = "/mnt/strm"
 	}
-	// 反代端口是全局唯一的，所有服务器共用；stm 前缀按服务器各自配置
-	for i := range c.Emby.Servers {
-		if c.Emby.Servers[i].StrmPrefix == "" {
-			c.Emby.Servers[i].StrmPrefix = "/mnt/strm"
-		}
-	}
+	// strm 前缀默认留空：留空时由程序按 Emby 里的实际路径自动探测
 	if c.Strm.RootCID == "" {
 		c.Strm.RootCID = "0"
 	}

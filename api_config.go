@@ -465,9 +465,6 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 			key = strings.TrimSpace(key)
 			strmPrefix, _ := m["strm_prefix"].(string)
 			strmPrefix = strings.TrimSpace(strmPrefix)
-			if strmPrefix == "" {
-				strmPrefix = "/mnt/strm"
-			}
 			proxyPort := 0
 			if v, ok := m["proxy_port"].(float64); ok && v >= 0 && v <= 65535 {
 				proxyPort = int(v)
