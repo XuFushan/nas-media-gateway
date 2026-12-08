@@ -25,8 +25,8 @@ services:
     volumes:
       # 配置目录
       - /vol1/1000/docker/nasmanager/data:/app
-      # strm 输出目录（Emby 媒体库指向这里）
-      - /vol1/1000/media/strm:/strm
+      # 存储根目录：只挂这一层，strm 具体目录在面板里选（例如 /vol1/1000/media/strm）
+      - /vol1/1000:/vol1/1000
       # 只读挂载宿主根，用于设备状态（磁盘/CPU/网卡）
       - /:/host:ro
     mem_limit: 1024m

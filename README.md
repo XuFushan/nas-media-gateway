@@ -27,6 +27,12 @@
 
 ### 最近更新
 
+**2.0.0-alpha.47**
+
+- **部署规则调整**：compose 只挂载宿主机数据根目录（如 `/data`、`/vol1/1000`），不再预设 strm 子目录
+- 面板「本地保存路径」选容器内对应目录即可，换目录不用改 compose
+- 同步更新 `docker-compose.yml`、`fnos-compose.yml`、`ghcr-compose.yml`、`.env.example` 与部署文档
+
 **2.0.0-alpha.46**
 
 - 修复本地目录选择器无法返回根目录 `/` 的问题：「上一级」现在可以一路退到 `/`
@@ -173,6 +179,10 @@ docker build -t nasmanager:latest .
 ```
 
 ## 部署
+
+> **挂载规则**：compose 里只挂载宿主机上允许写入的数据根目录（如 `/data`、`/vol1/1000`），
+> 不要把 strm 子目录写死在 compose 里。面板里的「本地保存路径」填容器内对应目录即可，
+> 例如挂载 `- /data:/data` 后填 `/data/strm`；以后换目录不需要改 compose。
 
 ```bash
 # 方式一：直接用已发布的镜像

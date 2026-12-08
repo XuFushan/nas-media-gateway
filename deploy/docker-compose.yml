@@ -30,8 +30,10 @@ services:
     volumes:
       # 配置与日志索引（必须可写）
       - ${DATA_DIR:-./data}:/app
-      # strm 输出目录：左边改成你自己的影视目录，右边固定 /strm
-      - ${STRM_DIR:-/data/strm}:/strm
+      # 数据盘：只挂宿主机上允许写入的根目录，不预设 strm 子目录
+      # 左边按你的机器改（例如 /data、/mnt、/volume1），右边是容器内路径
+      # 面板里「本地保存路径」选容器内对应目录，例如 /data/strm、/mnt/media/strm
+      - ${MEDIA_ROOT:-/data}:/data
       # 只读挂载宿主机根，用于读取磁盘容量、CPU、电池
       - /:/host:ro
 

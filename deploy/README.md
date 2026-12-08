@@ -114,7 +114,7 @@ docker build -f Dockerfile.ci -t nasmanager:latest .
 ```bash
 cd /path/to/gateway-go
 cp deploy/.env.example deploy/.env
-vi deploy/.env                  # 改 DATA_DIR、STRM_DIR、VERSION
+vi deploy/.env                  # 改 DATA_DIR、MEDIA_ROOT、VERSION
 docker compose -f deploy/docker-compose.yml up -d
 ```
 
@@ -163,7 +163,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:9527/login   # 未启�
 1. **网盘凭据** → 「获取二维码」→ 选登录端 → 手机 115 App 扫码
    - 扫码成功后自动新建一条 `Cookie_N`
    - 已有开放平台令牌时手动添加一条，客户端选「115 开放平台（Token）」，填 **refresh_token**
-2. **生成 strm** → 选网盘目录、选本地保存路径（容器内 `/strm` 对应目录）→ 填对外地址 `http://<NAS-IP>:9527` → 保存
+2. **生成 strm** → 选网盘目录、选本地保存路径（容器内挂载的数据目录，如 `/data/strm`）→ 填对外地址 `http://<NAS-IP>:9527` → 保存
 3. 点「测试连接」确认凭据有效，再点「立即生成 strm」
 4. **Emby 服务器** → 填 Emby 地址和 API Key（Emby → 设置 → API 密钥 → 新建）
    - 反代端口默认 `18096`，所有服务器共用（不需要就关掉 `emby_proxy.enabled`）
@@ -187,7 +187,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:9527/login   # 未启�
 | 容器内 | 宿主机（示例） | 说明 |
 |---|---|---|
 | `/app` | `/data/app/gateway` | `config.json`、`strm-index.json`、`bans.json` |
-| `/strm` | `/data/strm` | 生成的 `.strm` 文件 |
+| `/data` | `/data` | 数据盘根目录（示例，按实际修改） |
+| `/data/strm` | `/data/strm` | 生成的 `.strm` 文件（在面板里选） |
 | `/host` | `/`（只读） | 读磁盘容量、CPU、电源信息 |
 
 端口默认值与修改方式：

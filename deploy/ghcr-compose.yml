@@ -17,8 +17,8 @@ services:
     volumes:
       # 配置与日志（config.json / secret.key / logs 都在这里）
       - ./data:/app/data
-      # strm 落盘目录：容器内路径要与界面里的「本地保存路径」一致
-      - ./strm:/data/strm
+      # 数据盘：只挂这一层，strm 具体目录在界面里选（例如 /data/strm）
+      - ./data:/data
     healthcheck:
       test: ["CMD", "/app/gateway", "-healthcheck"]
       interval: 30s
