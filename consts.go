@@ -16,7 +16,7 @@ const defaultUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 
 const defaultUAOpen = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
 	"(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
-const appVersion = "2.0.0-alpha.44"
+const appVersion = "2.0.0-alpha.45"
 
 const (
 	// tokenRefreshAhead 提前多久刷新 access_token（秒）
@@ -36,4 +36,4 @@ const invalidTokenMsg = "开放平台凭据已失效，请在「网盘凭据」�
 
 // 本地保存路径的浏览根（容器内）。容器只挂载了这一个目录，
 // 允许选到它下面，但不允许跳出，否则文件会写进容器层、容器重建就丢。
-var localRoot = "/strm"
+var localRoot = "/"

@@ -226,9 +226,11 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 保存目录：允许任意绝对路径，先建目录并做一次写测试，失败直接拒绝保存
+	// 保存目录：允许任意绝对路径；传空字符串表示清空，不预设任何默认路径
 	var outDirPre string
+	outDirSet := false
 	if v, ok := in["out_dir"].(string); ok {
+		outDirSet = true
 		p := strings.TrimSpace(v)
 		if p != "" {
 			p = filepath.Clean(p)
@@ -405,15 +407,14 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	if v := get("public_base"); v != "" {
 		cfg.Strm.PublicBase = strings.TrimRight(v, "/")
 	}
-	if outDirPre != "" {
-		cfg.Strm.OutDir = outDirPre
-		localRoot = outDirPre
-	}
-	if v := get("out_dir"); v != "" {
-		// 保存目录允许任意绝对路径（宿主机/容器里可写即可），不再限制在 /strm 下
-		if p := filepath.Clean(v); filepath.IsAbs(p) && p != "/" {
-			cfg.Strm.OutDir = p
-			localRoot = p
+	if outDirSet {
+		if outDirPre != "" {
+			cfg.Strm.OutDir = outDirPre
+			localRoot = outDirPre
+		} else {
+			// 清空保存目录：回到「未设置」状态，浏览根目录回到 /
+			cfg.Strm.OutDir = ""
+			localRoot = "/"
 		}
 	}
 	if v := get("root_cid"); v != "" {

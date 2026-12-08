@@ -265,14 +265,14 @@ func (c *Config) applyDefaults() {
 	if c.Strm.RootCID == "" {
 		c.Strm.RootCID = "0"
 	}
-	if c.Strm.OutDir == "" {
-		c.Strm.OutDir = localRoot
+	// 保存目录默认留空，由用户自己选择，不预设任何路径
+	if c.Strm.OutDir != "" {
+		c.Strm.OutDir = filepath.Clean(c.Strm.OutDir)
+		if !filepath.IsAbs(c.Strm.OutDir) || c.Strm.OutDir == "/" {
+			c.Strm.OutDir = ""
+		}
 	}
-	c.Strm.OutDir = filepath.Clean(c.Strm.OutDir)
-	if !filepath.IsAbs(c.Strm.OutDir) || c.Strm.OutDir == "/" {
-		c.Strm.OutDir = localRoot
-	}
-	if c.Strm.HostDir == "" {
+	if c.Strm.HostDir == "" && c.Strm.OutDir != "" {
 		// 默认与保存目录一致（裸机部署）；Docker 映射场景由用户自行填写宿主机路径
 		c.Strm.HostDir = c.Strm.OutDir
 	}

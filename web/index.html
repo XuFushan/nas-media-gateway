@@ -527,7 +527,7 @@
             <div class="field wide">
               <label>本地保存路径</label>
               <div class="picker">
-                <input type="text" id="outDir" placeholder="/strm（绝对路径，可自定义）">
+                <input type="text" id="outDir" placeholder="/path/to/strm（绝对路径，可自定义）">
                 <input type="hidden" id="outDirRaw">
                 <button type="button" id="btnPickLocal">选择目录</button>
               </div>
@@ -1280,7 +1280,7 @@ async function loadConfig(){
     if (rootNameCache && rootNameCache !== '/' && rootNameCache[0] !== '/') rootNameCache = '/' + rootNameCache;
     $('rootPath').value = rootNameCache || ((c.root_cid && c.root_cid !== '0') ? ('CID ' + c.root_cid) : '/');
     hostDirCache = c.host_dir || c.out_dir || '/data/strm';
-    localPath = c.out_dir || LOCAL_ROOT;
+    localPath = c.out_dir || '';
     $('outDirRaw').value = localPath;
     $('outDir').value = localPath;
     embyList = (c.emby || []).map(x => ({
@@ -1920,7 +1920,7 @@ function renderDirs(){
 }
 
 /* ---------- 本地目录选择器 ---------- */
-let LOCAL_ROOT = '/strm'; /* 由 /api/config 覆盖 */
+let LOCAL_ROOT = '/'; /* 由 /api/config 覆盖 */
 try{ const h=document.getElementById('hostLine'); if(h) h.textContent = location.hostname + (location.port ? ':'+location.port : ''); }catch(e){}
 const LOCAL_ROOT_FROM_CONFIG = v => { if (v) LOCAL_ROOT = v; };
 let localPath = LOCAL_ROOT;
@@ -1937,7 +1937,7 @@ $('outDir').addEventListener('input', () => {
 });
 
 $('btnPickLocal').onclick = () => {
-  localPath = $('outDirRaw').value || LOCAL_ROOT;
+  localPath = $('outDirRaw').value || '/';
   $('localModal').classList.add('on');
   loadLocal(localPath);
 };
@@ -1976,6 +1976,7 @@ $('btnMkdir').onclick = async () => {
 };
 
 async function loadLocal(p){
+  p = p || '/';
   $('localCrumb').textContent = p;
   $('localList').innerHTML = '<div class="hint" style="padding:12px">加载中…</div>';
   try{
@@ -2112,7 +2113,7 @@ $('btnSave').onclick = async () => {
     cookies: collectCookies(),
     active_cookie: $('activeCookie').value,
     public_base: $('public_base').value.trim(),
-        out_dir: ($('outDir').value || '').trim() || $('outDirRaw').value || localPath,
+        out_dir: ($('outDir').value || '').trim(),
     root_cid: $('root_cid').value.trim() || '0',
     root_name: rootNameCache,
     emby: collectEmby(),
@@ -2141,6 +2142,7 @@ $('btnSave').onclick = async () => {
 };
 
 $('btnGen').onclick = async () => {
+  if (!(($('outDir').value || '').trim())) { toast('请先在「生成设置」里选择本地保存路径', 'err'); return; }
   try{
     const r = await api('/api/gen', {method:'POST'});
     if (r.ok){ toast('已开始生成', 'ok'); loadGw(); }

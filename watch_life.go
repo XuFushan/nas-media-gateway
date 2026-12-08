@@ -262,6 +262,9 @@ func (a *App) handleWatchRun(w http.ResponseWriter, r *http.Request) {
 func (a *App) incrementalSync(cfg *Config) (GenStat, error) {
 	start := time.Now()
 	var stat GenStat
+	if strings.TrimSpace(cfg.Strm.OutDir) == "" {
+		return stat, fmt.Errorf("还没有设置本地保存路径，跳过实时监控")
+	}
 	cli := newC115ByName(cfg, activeCredName(cfg))
 	if cli.Cookie == "" {
 		return stat, fmt.Errorf("没有网页版 cookie，无法读取操作事件")

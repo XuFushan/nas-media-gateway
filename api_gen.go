@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -81,6 +82,9 @@ func (a *App) handleProbe(w http.ResponseWriter, r *http.Request) {
 // 路径模式下走目录树流程（导出→下载→删除→解析→生成），不再逐目录扫描。
 func (a *App) runGenerate(start time.Time) (GenStat, error) {
 	cfg := a.snapshot()
+	if strings.TrimSpace(cfg.Strm.OutDir) == "" {
+		return GenStat{}, fmt.Errorf("还没有设置本地保存路径，请先在「生成设置」里选择保存目录")
+	}
 	rootName := nonEmpty(cfg.Strm.RootName, "/")
 	mode := "目录树"
 	if !strings.EqualFold(cfg.Strm.PlayMode, "path") {
@@ -164,7 +168,7 @@ func (a *App) handleGen(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleLsDir(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimSpace(r.URL.Query().Get("path"))
 	if p == "" {
-		p = localRoot
+		p = "/"
 	}
 	p = filepath.Clean(p)
 	if !filepath.IsAbs(p) {
