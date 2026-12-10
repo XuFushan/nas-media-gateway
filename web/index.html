@@ -1386,6 +1386,52 @@
     html[data-theme]:not(.sb-collapsed):not(.sb-collapsing):not(.sb-expanding)
     nav a:first-child:not(.on){padding-left:14px!important}
   }
+
+  @media (min-width:721px){
+    /* 整页不滚，侧栏固定，只让右侧内容滚动 */
+    html,body{height:100%;overflow:hidden}
+    .app{height:100vh;min-height:0;overflow:hidden}
+    aside{position:relative!important;top:0!important;height:100vh!important;overflow:hidden}
+    main{height:100vh;overflow-y:auto;overflow-x:hidden}
+
+    /* 右上角使用说明底色卡片贴紧最右边 */
+    .help-btn{
+      right:0!important;border-radius:9px 0 0 9px!important;
+      border-right:0!important;padding-right:16px!important
+    }
+  }
+
+  @media (min-width:721px){
+    .help-btn{right:-15px!important;padding-right:25px!important}
+    /* 使用说明所在的顶部底色层也贴紧最右边，覆盖滚动条顶部 */
+    .topbar{right:-15px!important}
+  }
+
+  @media (min-width:721px){
+    /* 隐藏原生滚动条占位，顶部底色卡片才能真正贴到视口最右边 */
+    main{scrollbar-width:none}
+    main::-webkit-scrollbar{display:none}
+  }
+
+  @media (min-width:721px){
+    html,body{width:100%;overflow:hidden}
+    .app{width:100vw;max-width:100vw}
+    .topbar{right:0!important}
+    .help-btn{right:0!important;padding-right:16px!important;border-radius:9px 0 0 9px!important;border-right:0!important}
+  }
+
+  @media (min-width:721px){
+    html,body{width:100vw!important;scrollbar-width:none}
+    html::-webkit-scrollbar,body::-webkit-scrollbar{display:none}
+  }
+
+  @media (min-width:721px){
+    /* 使用说明小卡片与右边缘留出间距；下面的顶部底色层仍贴边 */
+    .help-btn{
+      right:14px!important;padding-right:10px!important;
+      border-radius:9px!important;border-right:1px solid var(--line)!important
+    }
+  }
 </style>
 </head>
 <body>
@@ -2130,6 +2176,8 @@ document.querySelectorAll('nav a[data-view]').forEach(a => {
       nextView.classList.add('on');
     }
     location.hash = curView;
+    // 独立滚动后，切换页面从顶部开始，避免沿用上一页的滚动位置
+    document.querySelector('main').scrollTop = 0;
     savebar.style.display = CONFIG_VIEWS.includes(curView) ? '' : 'none';
     refresh();
     if (curView === 'sec') loadSecurityConfig();
