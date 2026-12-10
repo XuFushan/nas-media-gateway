@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,8 +7,8 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
   :root{
-    --bg:#0e1014; --panel:#161920; --panel2:#1d212a; --line:#272c37;
-    --fg:#e7eaf0; --dim:#8b94a7; --accent:#4f9cf9; --ok:#3fb950; --warn:#d29922; --err:#f85149;
+    --bg:#0f1724; --panel:#172130; --panel2:#1e2a3b; --line:#2b394d;
+    --fg:#dce4ee; --dim:#96a3b5; --accent:#5b9bd5; --ok:#5fb87f; --warn:#d0a45c; --err:#d47d7a;
   }
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--fg);
@@ -57,8 +57,58 @@
   .kbd{display:inline-block;background:var(--panel2);border:1px solid var(--line);
        border-bottom-width:2px;border-radius:5px;padding:0 7px;font-size:12px;color:#cfd6e4}
 
+  .theme-toggle{position:fixed;top:18px;right:22px;z-index:30;width:34px;height:34px;
+    border-radius:9px;background:var(--panel2);border:1px solid var(--line);color:var(--dim);
+    font-size:15px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;
+    transition:.15s}
+  .theme-toggle:hover{border-color:var(--accent);color:var(--fg)}
+
+  /* ---------- 浅色主题（与主面板一致） ---------- */
+  html[data-theme="light"]{
+    --bg:#f4f6f9; --panel:#fdfdfe; --panel2:#eef2f6; --line:#e1e7ef;
+    --fg:#2c3542; --dim:#667386; --accent:#4a86c5; --ok:#3f8f5f; --warn:#a97b2f; --err:#c25b57;
+    color-scheme:light;
+  }
+  html[data-theme="light"] body{background:var(--bg);color:var(--fg)}
+  html[data-theme="light"] h3{color:#3a4656}
+  html[data-theme="light"] h4{color:#2c3542}
+  html[data-theme="light"] code{background:#eef2f7;border-color:#dde5ef;color:#2f5d8a}
+  html[data-theme="light"] pre{background:#f7f9fc;border-color:#e1e7ef;color:#33404f}
+  html[data-theme="light"] th{background:#f3f6fa;color:#5f6d7e}
+  html[data-theme="light"] tr:nth-child(even) td{background:#f7f9fc}
+  html[data-theme="light"] .note{background:#eef4fb}
+  html[data-theme="light"] .note.warn{background:#faf4e8}
+  html[data-theme="light"] .note.ok{background:#eef6f1}
+  html[data-theme="light"] .top{background:#fdfdfe;color:#667386;
+    box-shadow:0 4px 14px rgba(16,24,40,.10)}
+  html[data-theme="light"] .top:hover{color:#2c3542;border-color:var(--accent)}
+  html[data-theme="light"] .kbd{background:#f3f6fa;color:#33404f;border-color:#e1e7ef}
+  html[data-theme="light"] body{background:#eef2f7}
+  html[data-theme="light"] .layout{max-width:1240px;gap:22px}
+  html[data-theme="light"] .toc{margin:24px 0;height:calc(100vh - 48px);padding:18px 12px;
+    background:#fdfdfe;border:1px solid #e3e8f0;border-radius:14px;
+    box-shadow:0 1px 2px rgba(16,24,40,.04), 0 10px 26px rgba(16,24,40,.06)}
+  html[data-theme="light"] .toc .t{color:#667386;padding:0 12px 10px;margin-bottom:8px;
+    border-bottom:1px solid #eef2f7}
+  html[data-theme="light"] .toc a{color:#4d5a6d}
+  html[data-theme="light"] .toc a:hover{background:#f1f5fa;color:#2c3542}
+  html[data-theme="light"] .toc a.on{background:#eaf2fa;color:#235a8f;
+    border-left-color:#4a86c5;font-weight:600}
+  html[data-theme="light"] main{margin:24px 0;padding:34px 40px 80px;background:#fdfdfe;
+    border:1px solid #e3e8f0;border-radius:14px;
+    box-shadow:0 1px 2px rgba(16,24,40,.04), 0 10px 26px rgba(16,24,40,.06)}
+  html[data-theme="light"] h1{color:#26313e}
+  html[data-theme="light"] h2{padding-bottom:10px;border-bottom:1px solid #e9eef5;color:#26313e}
+  html[data-theme="light"] main a{color:#2f6ea8}
+  html[data-theme="light"] .subtitle{color:#667386}
+
   @media (max-width:860px){
     .layout{flex-direction:column;gap:0}
+    main{padding-top:48px}
+    .theme-toggle{top:10px;right:12px;width:30px;height:30px}
+    html[data-theme="light"] .layout{padding:0 12px}
+    html[data-theme="light"] .toc{margin:12px 0 0;height:auto;padding:12px 10px;border-radius:12px}
+    html[data-theme="light"] main{margin:12px 0;padding:22px 18px 60px;border-radius:12px}
     .toc{width:100%;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line);
          padding:16px 0}
     .toc a{display:inline-block;margin:2px 3px}
@@ -67,14 +117,83 @@
   }
   @media print{
     body{background:#fff;color:#111}
-    .toc,.top{display:none}
+    .toc,.top,.theme-toggle{display:none}
     .layout{display:block;max-width:none;padding:0}
     h2{page-break-after:avoid}
     pre,table,.note{page-break-inside:avoid}
+    html[data-theme="light"] main{margin:0;padding:0;border:0;box-shadow:none;background:none}
     code{background:#f2f2f2;border-color:#ddd;color:#333}
     pre{background:#f7f7f7;border-color:#ddd;color:#222}
     th,td{border-color:#ccc}
     tr:nth-child(even) td{background:#fafafa}
+  }
+  ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+  ::view-transition-new(root){z-index:1}
+
+  /* Apple 风格说明书 */
+  html[data-theme="dark"]{
+    --bg:#0b0b0d;--panel:#1c1c1e;--panel2:#2c2c2e;--line:rgba(84,84,88,.55);
+    --fg:#f5f5f7;--dim:rgba(235,235,245,.62);
+    --accent:#0a84ff;--accent-fill:#0974df;--accent-text:#3f9eff;
+    --ok:#30d158;--warn:#ff9f0a;--err:#ff453a;--fill2:rgba(120,120,128,.24);
+  }
+  html[data-theme="light"]{
+    --bg:#f2f2f7;--panel:#ffffff;--panel2:#f2f2f7;--line:rgba(60,60,67,.29);
+    --fg:#000000;--dim:rgba(60,60,67,.73);
+    --accent:#007aff;--accent-fill:#0071ec;--accent-text:#0062ce;
+    --ok:#248a3d;--warn:#b25000;--err:#d70015;--fill2:rgba(120,120,128,.12);
+  }
+  html[data-theme] body{
+    font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue","PingFang SC","Microsoft YaHei",sans-serif;
+    background:var(--bg);color:var(--fg);font-size:14px;line-height:1.7;
+    -webkit-font-smoothing:antialiased
+  }
+  html[data-theme] .layout{max-width:1240px;gap:24px}
+  html[data-theme] .toc{
+    background:var(--panel);border:0;border-radius:14px;padding:18px 12px;
+    box-shadow:0 1px 2px rgba(0,0,0,.04)
+  }
+  html[data-theme] .toc .t{color:var(--dim);border-bottom:1px solid var(--line);padding-bottom:9px;margin-bottom:8px}
+  html[data-theme] .toc a{color:var(--fg);border-radius:7px}
+  html[data-theme] .toc a:hover{background:var(--fill2);color:var(--fg)}
+  html[data-theme] .toc a.on{background:rgba(0,122,255,.14);color:var(--accent-text);border-left-color:transparent;font-weight:600}
+  html[data-theme] main{
+    background:var(--panel);border:0;border-radius:14px;padding:36px 40px 80px;
+    box-shadow:0 1px 2px rgba(0,0,0,.04)
+  }
+  html[data-theme] h1{font-size:28px;font-weight:600;letter-spacing:-.02em}
+  html[data-theme] .subtitle{color:var(--dim);font-size:13px}
+  html[data-theme] h2{font-size:20px;font-weight:600;border-bottom:1px solid var(--line);padding-bottom:10px;letter-spacing:-.01em}
+  html[data-theme] h3{color:var(--fg);font-size:15px;font-weight:600}
+  html[data-theme] h4{color:var(--fg);border-left:3px solid var(--accent);font-weight:600}
+  html[data-theme] main a{color:var(--accent-text)}
+  html[data-theme] code{
+    background:var(--fill2);border:0;border-radius:5px;color:var(--accent-text);
+    font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace
+  }
+  html[data-theme] pre{background:var(--panel2);border:0;border-radius:10px;color:var(--fg)}
+  html[data-theme] th{background:var(--fill2);color:var(--dim);border-color:var(--line)}
+  html[data-theme] th,html[data-theme] td{border-color:var(--line)}
+  html[data-theme] tr:nth-child(even) td{background:var(--panel2)}
+  html[data-theme] .note{background:rgba(0,122,255,.08);border-left-color:var(--accent);border-radius:0 10px 10px 0}
+  html[data-theme] .note.warn{background:rgba(255,159,10,.10)}
+  html[data-theme] .note.ok{background:rgba(52,199,89,.10)}
+  html[data-theme] .theme-toggle{background:var(--fill2);border:0;border-radius:8px;color:var(--fg)}
+  html[data-theme] .theme-toggle:hover{background:var(--panel2);color:var(--fg)}
+  html[data-theme] .top{background:var(--panel);border:0;color:var(--dim);box-shadow:0 6px 20px rgba(0,0,0,.12)}
+  html[data-theme] .kbd{background:var(--fill2);border:0;color:var(--fg)}
+  @media (max-width:860px){
+    html[data-theme] .toc{border-radius:12px}
+    html[data-theme] main{border-radius:12px;padding:22px 18px 60px}
+  }
+  .theme-toggle svg,.theme-btn svg{width:15px;height:15px;display:block;fill:currentColor}
+
+  /* 与主界面参考配色统一 */
+  html[data-theme="light"]{
+    --bg:#f5f7fa;--panel:#ffffff;--panel2:#f7f9fc;--line:#e1e7ef;
+    --fg:#26313e;--dim:#667386;--dim-strong:#5f6d7e;
+    --accent:#4a86c5;--accent-fill:#2f6ea8;--accent-text:#2f6ea8;
+    --fill2:#eef2f7;--ok:#2c6b45;--warn:#7d5a22;--err:#a40e26;
   }
 </style>
 </head>
@@ -108,7 +227,7 @@
 
   <main>
     <h1>影视管理平台 · 使用说明书</h1>
-    <div class="subtitle">版本 <span id="manVer">v2.0.0</span> &nbsp;·&nbsp; 适用地址 <code>http://192.168.5.10:9527</code></div>
+    <div class="subtitle">版本 <span id="manVer">v…</span> &nbsp;·&nbsp; 适用地址 <code>http://你的地址:9527</code></div>
 
     <!-- ============ 1 ============ -->
     <h2 id="s1">1. 这是什么</h2>
@@ -117,7 +236,7 @@
       <li><b>设备状态</b>——CPU、内存、磁盘、网络、电池、网口的实时状态。</li>
       <li><b>影视管理</b>——把 115 网盘里的影视文件生成本地 <code>.strm</code> 索引，供 Emby / Jellyfin 扫描播放；播放时由网关带凭据取流并转发给播放器。</li>
     </ul>
-    <p>整个程序是一个 Go 静态二进制，容器镜像约 10&nbsp;MB，常驻内存约 5&nbsp;MB。</p>
+    <p>整个程序是一个 Go 静态二进制，容器镜像约 19&nbsp;MB，常驻内存约 20&nbsp;MB。</p>
 
     <!-- ============ 2 ============ -->
     <h2 id="s2">2. 快速开始</h2>
@@ -358,7 +477,7 @@
     </div>
 
     <h4>strm 里写的是什么地址</h4>
-    <pre><code>http://192.168.5.10:9527/api/strm/Cookie_2/电影/华语电影/流浪地球2 (2023)/The Wandering Earth 2 (2023) - 2160p.mkv</code></pre>
+    <pre><code>http://192.168.1.10:9527/api/strm/Cookie_2/电影/华语电影/流浪地球2 (2023)/The Wandering Earth 2 (2023) - 2160p.mkv</code></pre>
     <ul>
       <li><b>中文、空格、括号全部原样保留</b>，不做百分号编码（播放器会自己编码后再请求）</li>
       <li>URL 里带的是<b>凭据名 + 网盘路径</b>，不含 pickcode；播放时由网关把路径换算成 115 的文件 ID</li>
@@ -458,11 +577,11 @@
     <p>每个 strm 文件里只有一行，格式固定：</p>
     <pre><code>&lt;对外地址&gt;/&lt;入口&gt;/&lt;pickcode&gt;&lt;扩展名&gt;</code></pre>
     <p>按当前配置（302 直连），实际写进去的就是：</p>
-    <pre><code>http://192.168.5.10:9527/play/evq8yl0fi8pkhzlqe.mp4</code></pre>
+    <pre><code>http://192.168.1.10:9527/play/evq8yl0fi8pkhzlqe.mp4</code></pre>
     <p>播放时，Emby 读出这一行、把它交给客户端播放器，<b>由播放器去请求这个地址</b>。所以这个地址必须让播放设备能连通：</p>
     <table>
       <tr><th>场景</th><th>该填什么</th></tr>
-      <tr><td>电脑 / 手机 / 电视都在同一局域网</td><td><code>http://192.168.5.10:9527</code>（NAS 的局域网 IP）</td></tr>
+      <tr><td>电脑 / 手机 / 电视都在同一局域网</td><td><code>http://你的地址:9527</code>（NAS 的局域网 IP）</td></tr>
       <tr><td>外网观看，已有反向代理或公网映射</td><td>代理后的域名，如 <code>https://media.example.com</code></td></tr>
       <tr><td><b>不要填</b></td><td><code>http://127.0.0.1:9527</code> —— 这只对 NAS 自己有效，手机和电视访问不到</td></tr>
     </table>
@@ -651,8 +770,8 @@ sudo docker compose up -d --force-recreate gateway</code></pre>
     <h2 id="s5">5. 日志</h2>
     <h3>日志格式：固定前缀 + ｜ 分隔</h3>
     <p>每行都以 <code>[标签]</code> 开头，字段之间用全角竖线 <code>｜</code> 分隔，方便 grep 和解析：</p>
-    <pre><code>[PLAY] 开始播放 泰坦尼克号 (1997) - 2160p｜网易爆米花 Android 2.12.3｜25102RKBEC｜192.168.5.4
-[STOP] 停止播放 泰坦尼克号 (1997) - 2160p｜看到 49:39｜网易爆米花 Android 2.12.3｜25102RKBEC｜192.168.5.4
+    <pre><code>[PLAY] 开始播放 泰坦尼克号 (1997) - 2160p｜网易爆米花 Android 2.12.3｜25102RKBEC｜192.168.1.4
+[STOP] 停止播放 泰坦尼克号 (1997) - 2160p｜看到 49:39｜网易爆米花 Android 2.12.3｜25102RKBEC｜192.168.1.4
 [GEN]  生成完成｜新增 2｜更新 0｜清理 0
 [CFG]  配置变更 · 定时生成：每天 03:00 → 已关闭
 [AUTH] token 已续期｜有效期 120 分钟</code></pre>
@@ -760,7 +879,7 @@ sudo docker compose up -d --force-recreate gateway</code></pre>
 配置变更 · 清理失效 strm：是 → 否
 配置变更 · 新增凭据 Cookie_3（网页端）
 配置变更 · 更新 Cookie_2 的 Cookie
-配置变更 · 局域网emby 地址：http://127.0.0.1:8096 → http://192.168.5.20:8096
+配置变更 · 局域网emby 地址：http://127.0.0.1:8096 → http://192.168.1.20:8096
 配置变更 · 局域网emby 的 API Key 已更新</code></pre>
 
     <h3>导出日志</h3>
@@ -779,7 +898,7 @@ sudo docker compose up -d --force-recreate gateway</code></pre>
     </div>
     <h3>播放日志长什么样</h3>
     <p>点播时会记录<b>谁在放什么</b>，文件名来自生成时建立的 <code>pickcode → 文件名</code> 对照表（存在 <code>/data/app/gateway/strm-index.json</code>）：</p>
-    <pre><code>开始播放 The.Mosquito.Bowl.2026.2160p...mkv（192.168.5.5 · Lavf/62.3.100）
+    <pre><code>开始播放 The.Mosquito.Bowl.2026.2160p...mkv（192.168.1.5 · Lavf/62.3.100）
 播放结束 The.Mosquito.Bowl.2026.2160p...mkv（共 1.0 MB）
 播放中断 xxx.mkv（已发 11827 B）: context canceled</code></pre>
     <table>
@@ -872,7 +991,7 @@ CPU       2%  ##................  load 0.03  0.07  0.05
 MEM     0.7 / 15.5 GB  ..............  4%
 /       8.1G/73G       #............. 12%
 /data   4.1G/395G      ..............  2%
-NET     in 0 KB/s   out 0 KB/s   192.168.5.10
+NET     in 0 KB/s   out 0 KB/s   192.168.1.10
 ----------------------------------------------------------
 BAT      61%  Not charging  AC on  limit 40-60%
 ----------------------------------------------------------
@@ -880,7 +999,7 @@ BAT      61%  Not charging  AC on  limit 40-60%
 [ok] containers 2          [ok] schedule daily 03:00
 last run: 2026-12-06 03:00
 ----------------------------------------------------------
-Web UI   http://192.168.5.10:9527
+Web UI   http://192.168.1.10:9527
 Login    Ctrl+Alt+F2     back to panel: Ctrl+Alt+F1</code></pre>
     <table>
       <tr><th>项</th><th>说明</th></tr>
@@ -1120,5 +1239,5 @@ spy();
   }catch(e){}
 })();
 </script>
-</body>
+  </body>
 </html>

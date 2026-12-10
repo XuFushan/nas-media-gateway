@@ -128,7 +128,9 @@ func (a *App) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 // 只计算不写日志：调用方此时还持有 a.mu，直接 logf 会重复加锁导致死锁。
 func (a *App) collectChanges(cfg *Config, oldSched ScheduleSpec, oldMode string,
 	oldWatchEnabled bool, oldWatchSec int, oldPrune bool,
-	oldCookies []CookieEntry, oldServers []EmbyServer) []string {
+	oldCookies []CookieEntry, oldServers []EmbyServer,
+	oldPublicBase, oldOutDir, oldRootName, oldRootCID, oldToken string,
+	oldNoToken, oldSignStrm bool, oldSignKey string) []string {
 
 	out := make([]string, 0, 8)
 	onoff := func(b bool) string {
@@ -136,6 +138,38 @@ func (a *App) collectChanges(cfg *Config, oldSched ScheduleSpec, oldMode string,
 			return "开"
 		}
 		return "关"
+	}
+	show := func(s string) string {
+		if strings.TrimSpace(s) == "" {
+			return "（空）"
+		}
+		return s
+	}
+	if oldPublicBase != cfg.Strm.PublicBase {
+		out = append(out, fmt.Sprintf("配置变更 · 对外地址：%s → %s", show(oldPublicBase), show(cfg.Strm.PublicBase)))
+	}
+	if oldOutDir != cfg.Strm.OutDir {
+		out = append(out, fmt.Sprintf("配置变更 · 保存目录：%s → %s", show(oldOutDir), show(cfg.Strm.OutDir)))
+	}
+	if oldRootName != cfg.Strm.RootName || oldRootCID != cfg.Strm.RootCID {
+		out = append(out, fmt.Sprintf("配置变更 · 监控路径：%s（%s） → %s（%s）",
+			show(oldRootName), show(oldRootCID), show(cfg.Strm.RootName), show(cfg.Strm.RootCID)))
+	}
+	if oldToken != cfg.Auth.Token {
+		if strings.TrimSpace(cfg.Auth.Token) == "" {
+			out = append(out, "配置变更 · 播放 token 已清空")
+		} else {
+			out = append(out, "配置变更 · 播放 token 已更新")
+		}
+	}
+	if oldNoToken != cfg.Auth.NoToken {
+		out = append(out, fmt.Sprintf("配置变更 · 免 token 播放：%s → %s", onoff(oldNoToken), onoff(cfg.Auth.NoToken)))
+	}
+	if oldSignStrm != cfg.Auth.SignStrm {
+		out = append(out, fmt.Sprintf("配置变更 · 播放签名校验：%s → %s", onoff(oldSignStrm), onoff(cfg.Auth.SignStrm)))
+	}
+	if oldSignKey != cfg.Auth.SignKey {
+		out = append(out, "配置变更 · 播放签名密钥已更新")
 	}
 
 	if oldSched.Mode != cfg.Schedule.Mode || oldSched.At != cfg.Schedule.At ||
@@ -315,6 +349,14 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	oldPrune := cfg.Strm.Prune
 	oldCookies := append([]CookieEntry(nil), cfg.Cookies...)
 	oldServers := append([]EmbyServer(nil), cfg.Emby.Servers...)
+	oldPublicBase := cfg.Strm.PublicBase
+	oldOutDir := cfg.Strm.OutDir
+	oldRootName := cfg.Strm.RootName
+	oldRootCID := cfg.Strm.RootCID
+	oldToken := cfg.Auth.Token
+	oldNoToken := cfg.Auth.NoToken
+	oldSignStrm := cfg.Auth.SignStrm
+	oldSignKey := cfg.Auth.SignKey
 
 	get := func(k string) string {
 		if v, ok := in[k].(string); ok {
@@ -562,7 +604,8 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 先在锁内收集变更（只算不写），解锁后再落日志，避免 logf 重复加锁死锁
-	changes := a.collectChanges(cfg, oldSched, oldPlayMode, oldWatch.Enabled, oldWatch.IntervalSec, oldPrune, oldCookies, oldServers)
+	changes := a.collectChanges(cfg, oldSched, oldPlayMode, oldWatch.Enabled, oldWatch.IntervalSec, oldPrune, oldCookies, oldServers,
+		oldPublicBase, oldOutDir, oldRootName, oldRootCID, oldToken, oldNoToken, oldSignStrm, oldSignKey)
 
 	err := saveConfig(a.cfgPath, cfg)
 	a.mu.Unlock()
