@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -60,6 +62,67 @@ func requestToken(r *http.Request) string {
 	return r.Header.Get("X-MediaBrowser-Token")
 }
 
+// embyUpstreamBase 选择网关访问 Emby 的上游地址。
+// 同机部署时优先使用 127.0.0.1，避开公网 IP 回环；探测失败则继续使用配置地址。
+var embyUpstreamCache sync.Map
+
+type embyUpstreamChoice struct {
+	base  string
+	local bool
+	until time.Time
+}
+
+func embyLocalBase(srv EmbyServer) (string, bool) {
+	raw := strings.TrimRight(strings.TrimSpace(srv.URL), "/")
+	if raw == "" {
+		return raw, false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return raw, false
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "127.0.0.1" || host == "localhost" || host == "::1" {
+		return raw, true
+	}
+	if u.Scheme != "http" {
+		return raw, false
+	}
+	port := u.Port()
+	if port == "" {
+		port = "80"
+	}
+	key := srv.Name + "|" + raw
+	now := time.Now()
+	if v, ok := embyUpstreamCache.Load(key); ok {
+		if c, ok := v.(embyUpstreamChoice); ok && now.Before(c.until) {
+			if c.local {
+				return c.base, true
+			}
+			return raw, false
+		}
+	}
+	cand := *u
+	cand.Scheme = "http"
+	cand.Host = net.JoinHostPort("127.0.0.1", port)
+	base := strings.TrimRight(cand.String(), "/")
+	conn, derr := net.DialTimeout("tcp", cand.Host, 250*time.Millisecond)
+	if derr == nil {
+		_ = conn.Close()
+		embyUpstreamCache.Store(key, embyUpstreamChoice{base: base, local: true, until: now.Add(10 * time.Minute)})
+		return base, true
+	}
+	embyUpstreamCache.Store(key, embyUpstreamChoice{base: raw, local: false, until: now.Add(2 * time.Minute)})
+	return raw, false
+}
+
+// embyUpstreamBase 用于内部 API 请求：同机时走回环，否则保留配置地址。
+// 注意：播放反代只支持同机 Emby，跨服务器不会启动反代端口。
+func embyUpstreamBase(srv EmbyServer) string {
+	base, _ := embyLocalBase(srv)
+	return base
+}
+
 // itemPath 查某个媒体条目在 Emby 里的文件路径（带 5 分钟缓存）
 func (a *App) itemPath(srv EmbyServer, token, id string) string {
 	cacheKey := srv.URL + "|" + id
@@ -77,7 +140,7 @@ func (a *App) itemPath(srv EmbyServer, token, id string) string {
 		return ""
 	}
 
-	base := strings.TrimSuffix(srv.URL, "/")
+	base := embyUpstreamBase(srv)
 	// Emby 4.x 没有 /Items/{id} 这个路由（那是 Jellyfin 的），要用 Ids 查询
 	u := fmt.Sprintf("%s/Items?Ids=%s&Fields=Path&api_key=%s",
 		base, url.QueryEscape(id), url.QueryEscape(token))
@@ -155,7 +218,7 @@ func (a *App) strmLocalPath(cfg *Config, srv EmbyServer, p string) string {
 
 // proxyHandler 反代入口：播放请求尝试 302，其余原样转发给 Emby
 func (a *App) proxyHandler(cfg *Config, srv EmbyServer) http.Handler {
-	target, err := url.Parse(srv.URL)
+	target, err := url.Parse(embyUpstreamBase(srv))
 	if err != nil || target.Host == "" {
 		target, _ = url.Parse("http://127.0.0.1:8096")
 	}
@@ -175,6 +238,8 @@ func (a *App) proxyHandler(cfg *Config, srv EmbyServer) http.Handler {
 			p := resp.Request.URL.Path
 			if strings.Contains(p, "/Images/") {
 				a.noteImageUpstreamErr(resp.StatusCode)
+			} else if strings.Contains(strings.ToLower(p), "/api/danmu/") {
+				// 客户端带弹幕请求，但 Emby 未装弹幕插件时固定 404，属预期，不记错误
 			} else if a.shouldLogPlay("upstream", p, "", 30*time.Second) {
 				a.logf("[ERR] 反代上游 %d｜%s %s", resp.StatusCode, resp.Request.Method, p)
 			}
@@ -304,6 +369,10 @@ func (a *App) applyEmbyProxy() {
 			a.logf("[SVC] 端口 %d 已被服务器 %s 使用，%s 跳过（同一端口只服务第一台启用的服务器）", port, prev, s.Name)
 			continue
 		}
+		if _, local := embyLocalBase(s); !local {
+			a.logf("[ERR] Emby %s（%s）不在同一服务器，已跳过播放反代｜本软件仅支持同机 Emby", s.Name, s.URL)
+			continue
+		}
 		used[port] = s.Name
 		jobs = append(jobs, job{srv: s, port: port})
 		keyParts = append(keyParts, fmt.Sprintf("%s|%s|%s|%d", s.Name, s.URL, s.StrmPrefix, port))
@@ -340,7 +409,7 @@ func (a *App) applyEmbyProxy() {
 
 		srv, port := j.srv, j.port
 		go func() {
-			a.logf("[SVC] 播放反代已启动 ::%d → %s（服务器 %s，strm 前缀 %s）", port, srv.URL, srv.Name, srv.StrmPrefix)
+			a.logf("[SVC] 播放反代已启动 ::%d → %s（服务器 %s，strm 前缀 %s）", port, embyUpstreamBase(srv), srv.Name, srv.StrmPrefix)
 			if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 				a.logf("[SVC] 播放反代停止（%s）%v", srv.Name, err)
 			}
@@ -361,7 +430,7 @@ func (a *App) refreshEmby(cfg *Config) {
 		if !s.Enabled {
 			continue
 		}
-		base := strings.TrimRight(strings.TrimSpace(s.URL), "/")
+		base := embyUpstreamBase(s)
 		if base == "" || s.APIKey == "" {
 			continue
 		}
@@ -389,6 +458,8 @@ func (a *App) forceDirectPlaybackInfo(w http.ResponseWriter, r *http.Request, cf
 	if err != nil {
 		return false
 	}
+	// 即便后面代理失败，也要让普通反代还能读到请求体
+	r.Body = io.NopCloser(bytes.NewReader(body))
 	u := *target
 	u.Path = strings.TrimRight(target.Path, "/") + r.URL.Path
 	u.RawQuery = r.URL.RawQuery
@@ -404,7 +475,7 @@ func (a *App) forceDirectPlaybackInfo(w http.ResponseWriter, r *http.Request, cf
 	}
 	req.Header.Set("Accept-Encoding", "identity")
 
-	client := &http.Client{Timeout: 20 * time.Second}
+	client := &http.Client{Timeout: 35 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		a.logf("[ERR] PlaybackInfo 代理失败｜%v", err)
@@ -717,7 +788,7 @@ func (a *App) deviceFromEmby(srv EmbyServer, itemID, ip string) string {
 	if srv.APIKey == "" {
 		return ""
 	}
-	u := strings.TrimSuffix(strings.TrimSpace(srv.URL), "/") + "/Sessions?api_key=" + url.QueryEscape(srv.APIKey)
+	u := embyUpstreamBase(srv) + "/Sessions?api_key=" + url.QueryEscape(srv.APIKey)
 	req, err := http.NewRequest("GET", u, nil)
 	if err != nil {
 		return ""

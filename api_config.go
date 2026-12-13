@@ -418,9 +418,11 @@ func (a *App) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 					val = ""
 				}
 			}
-			// 换了开放平台凭据 → 之前判定的「已失效」作废，允许重新尝试刷新
-			if typ == "115open" {
-				if old := cfg.cookieByName(orig); old != nil && old.Value != val && val != "" {
+			// 换了开放平台凭据 → 之前判定的「已失效」作废，允许重新尝试刷新。
+			// 新建卡片（orig 为空）也要清，否则新加的 token 永远不会被尝试。
+			if typ == "115open" && val != "" {
+				old := cfg.cookieByName(orig)
+				if old == nil || old.Value != val {
 					cfg.Open.Invalid = false
 					cfg.Open.AccessToken = ""
 					cfg.Open.ExpireAt = 0

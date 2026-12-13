@@ -323,12 +323,14 @@
     <table>
       <tr><th>客户端</th><th>说明</th><th>能否扫码</th></tr>
       <tr><td>网页端</td><td>最通用，cookie 有效期长</td><td>✅</td></tr>
-      <tr><td>115ios端</td><td>模拟 iOS 客户端登录</td><td>✅</td></tr>
-      <tr><td>115生活安卓端</td><td>安卓 app 默认</td><td>✅</td></tr>
+      <tr><td>115生活苹果端（qios）</td><td>115 生活 App 的 iOS 版；115 里显示为「115生活_苹果端」</td><td>✅</td></tr>
+      <tr><td>115苹果端（115ios）</td><td>另一个「115」App 的 iOS 版；显示为「115_苹果端」</td><td>✅</td></tr>
+      <tr><td>115生活安卓端（android）</td><td>115 生活 App，安卓默认</td><td>✅</td></tr>
+      <tr><td>115安卓端（qandroid）</td><td>另一个「115」App 的安卓版</td><td>✅</td></tr>
       <tr><td>iPad端</td><td>iPad 客户端</td><td>✅</td></tr>
       <tr><td>安卓电视端</td><td>TV 大屏版</td><td>✅</td></tr>
-      <tr><td>Windows / macOS / Linux 客户端</td><td>桌面客户端</td><td>✅</td></tr>
       <tr><td>支付宝小程序</td><td>需要在支付宝小程序内扫码</td><td>⚠️</td></tr>
+      <tr><td>Windows / macOS / Linux 客户端</td><td>115 已下架这些客户端，绑定会被拒绝（「登录失败，系统已下架」）</td><td>❌</td></tr>
       <tr><td>115 开放平台</td><td>access_token，<b>只有它能播放</b></td><td>❌ 需 AppID</td></tr>
     </table>
     <div class="note warn">
@@ -396,9 +398,9 @@
     <ol>
       <li>「登录端（绑定设备）」下拉框选一个设备类型：
         <ul>
-          <li><b>网页端</b> / <b>115ios端</b> / <b>115生活安卓端</b> / <b>iPad端</b> / <b>安卓电视端</b></li>
-          <li><b>Windows 客户端</b> / <b>macOS 客户端</b> / <b>Linux 客户端</b> / <b>支付宝小程序</b></li>
+          <li><b>网页端</b> / <b>115生活苹果端</b> / <b>115苹果端</b> / <b>115生活安卓端</b> / <b>115安卓端</b> / <b>iPad端</b> / <b>安卓电视端</b> / <b>支付宝小程序</b></li>
           <li>这个选择决定 115 后台把你的设备识别成什么，也决定 cookie 的形态</li>
+          <li><b>Windows / macOS / Linux 已从下拉框移除</b>：115 已下架这些客户端，绑定会被直接拒绝</li>
         </ul>
       </li>
       <li>点「获取二维码」，右侧出现二维码图片（有效期 5 分钟）</li>
@@ -406,12 +408,18 @@
       <li>状态会依次变成「等待扫码」→「已扫描，请确认」→「登录成功，已写入 Cookie_N」</li>
     </ol>
     <div class="note warn">
-      <b>会踢掉同类型设备的登录</b>
-      选择「iOS」登录后，你手机上已登录的 iOS 版 115 会被踢下线（网页版同理）。这是 115 的单设备限制，不是程序的问题。
+      <b>多次扫码可能把旧会话挤掉</b>
+      115 对同时登录的设备数量有限制。反复扫码绑定新设备时，较早绑定的会话可能失效，表现为配置里出现「登录超时，请重新登录」（errNo 990001）；
+      同一类型设备（例如两台 iOS）也会互相顶掉。遇到这种情况重新扫一次即可，不是程序故障。
+    </div>
+    <div class="note">
+      <b>二维码统一由网页端签发</b>
+      115 只对网页端签发二维码内容，下拉框里的「登录端」只在最后一步换 cookie 时作为 <code>app</code> 参数传给 115。
+      所以换登录端不用重新拿码，二维码本身也不会变；桌面端（Windows / macOS / Linux）连二维码内容都不再返回。
     </div>
     <div class="note">
       <b>扫码其实是三步，不是两步</b>
-      程序内部流程：<code>/token</code> 拿二维码 → 轮询 <code>/get/status/</code> 到 <code>status=2</code>（已确认）→ 再 <code>POST /app/1.0/{app}/1.0/login/qrcode/</code> 才真正签发 cookie 并绑定设备。
+      程序内部流程：<code>/api/1.0/web/1.0/token</code> 拿二维码 → 轮询 <code>/get/status/</code> 到 <code>status=2</code>（已确认）→ 再 <code>POST /app/1.0/{app}/1.0/login/qrcode/</code> 才真正签发 cookie 并绑定设备。
       如果只做到第二步，会看到"登录成功但没有 cookie"，且设备被识别成网页版。
     </div>
     <div class="note">

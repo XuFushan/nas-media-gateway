@@ -161,7 +161,10 @@ func isOpenAuthErr(err error) bool {
 		return false
 	}
 	s := strings.ToLower(err.Error())
-	return strings.Contains(s, "40140126") || (strings.Contains(s, "access_token") && strings.Contains(s, "校验失败"))
+	return strings.Contains(s, "40140126") ||
+		strings.Contains(s, "40140125") ||
+		(strings.Contains(s, "access_token") &&
+			(strings.Contains(s, "校验失败") || strings.Contains(s, "无效")))
 }
 
 // forceRefreshOpenToken 忽略缓存强制刷新一次，并写回轮换后的 refresh_token

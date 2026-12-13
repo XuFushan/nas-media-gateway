@@ -360,10 +360,21 @@ func (a *App) handleCredHealth(w http.ResponseWriter, r *http.Request) {
 		}
 		t0 := time.Now()
 		if e.Type == "115open" {
+			// 点「检测」是明确的手动动作：允许清掉上次的「已失效」判定再试一次，
+			// 否则换了新 refresh_token 也永远试不到。
+			if cfg.Open.Invalid {
+				a.mu.Lock()
+				a.cfg.Open.Invalid = false
+				a.cfg.Open.AccessToken = ""
+				a.cfg.Open.ExpireAt = 0
+				_ = saveConfig(a.cfgPath, a.cfg)
+				a.mu.Unlock()
+				a.logf("[AUTH] 手动检测：重置开放平台「已失效」标记，重新尝试刷新")
+			}
 			cli := newC115ByName(cfg, e.Name)
 			cli.Token = a.ensureOpenToken(e.Name)
 			if cli.Token == "" {
-				it.Msg = "token 不可用（失效或刷新被限流）"
+				it.Msg = "token 不可用（失效、刷新被限流，或 refresh_token 格式不对）"
 			} else {
 				list, err := cli.listDir(root)
 				if err != nil && isOpenAuthErr(err) {

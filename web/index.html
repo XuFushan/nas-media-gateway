@@ -221,7 +221,7 @@
   .tabpane{display:none}
   .tabpane.on{display:block}
   .qrwrap{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap}
-  .qrbox{display:none;width:206px;height:206px;padding:10px;background:#fff;border-radius:10px;
+  .qrbox{display:none;width:264px;height:264px;padding:12px;background:#fff;border-radius:10px;
          box-shadow:0 6px 20px rgba(0,0,0,.35)}
   .qrbox.on{display:block}
   .qrbox img{width:100%;height:100%;display:block}
@@ -1550,13 +1550,12 @@
                 <label>登录端（绑定设备）</label>
                 <select id="qrClient">
                   <option value="web">网页端</option>
-                  <option value="ios">115ios端</option>
+                  <option value="qios">115生活苹果端（qios）</option>
+                  <option value="115ios">115苹果端（115ios）</option>
                   <option value="android">115生活安卓端（安卓 app 默认）</option>
+                  <option value="qandroid">115安卓端（另一个 App）</option>
                   <option value="ipad">iPad端</option>
                   <option value="tv">安卓电视端</option>
-                  <option value="windows">Windows 客户端</option>
-                  <option value="mac">macOS 客户端</option>
-                  <option value="linux">Linux 客户端</option>
                   <option value="alipaymini">支付宝小程序</option>
                 </select>
               </div>
@@ -2604,18 +2603,29 @@ function pollQR(sid){
 /* ---------- 凭据列表 ---------- */
 let cookieList = [];
 
-// 客户端选项：值和 115 的 app 参数一致
+// 客户端选项：值和 115 的 app 参数一致。
+// 只列 115 仍在维护、可以扫码绑定的端口；已下架的桌面端只在旧凭据里
+// 作为历史标签出现（见 CK_LEGACY），不再提供给新凭据选择。
 const CK_CLIENTS = [
   ['web',        '网页端'],
-  ['ios',        '115ios端'],
+  ['qios',       '115生活苹果端（qios）'],
+  ['115ios',     '115苹果端（115ios）'],
   ['android',    '115生活安卓端（安卓 app 默认）'],
+  ['qandroid',   '115安卓端（另一个 App）'],
   ['ipad',       'iPad端'],
   ['tv',         '安卓电视端'],
-  ['windows',    'Windows 客户端'],
-  ['mac',        'macOS 客户端'],
-  ['linux',      'Linux 客户端'],
   ['alipaymini', '支付宝小程序（CloudDrive2 默认）']
 ];
+
+// 仅在旧凭据上显示历史代号，不参与新选择：
+// ios 是 115 早期文档里的通用代号，实测与上面两个苹果端无法区分；
+// windows / mac / linux 是 115 已下架的桌面端。
+const CK_LEGACY = {
+  'ios':     '115iOS端（旧代号）',
+  'windows': 'Windows 客户端（115 已下架）',
+  'mac':     'macOS 客户端（115 已下架）',
+  'linux':   'Linux 客户端（115 已下架）'
+};
 
 // 接口类型：普通 115 客户端（Cookie） / 开放平台（Token）
 const CK_APIS = [
@@ -2704,6 +2714,14 @@ function renderCookies(){
 
     const sel = el.querySelector('.ck-client');
     sel.innerHTML = CK_CLIENTS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+    // 旧凭据可能保存着已下架的桌面端代号：只为这一张卡片补一个历史选项，
+    // 否则回显会落到第一个选项，保存时把客户端写坏。
+    if (c.client && !CK_CLIENTS.some(([v]) => v === c.client) && CK_LEGACY[c.client]) {
+      const o = document.createElement('option');
+      o.value = c.client;
+      o.textContent = CK_LEGACY[c.client];
+      sel.appendChild(o);
+    }
     sel.value = c.client || 'web';
 
     const valIn = el.querySelector('.ck-val');
