@@ -147,6 +147,47 @@ func TestPathRefKeyNormalizes(t *testing.T) {
 		t.Fatal("不同凭据必须区分")
 	}
 }
+
+// 换端口 / 换对外地址 / 换凭据之后的重新生成：必须原地覆盖裸名，
+// 不能因为 URL 变了就另起一份 X.mkv.strm（线上出现过 6000+ 重复）。
+func TestGenerateOverwritesAfterBaseChange(t *testing.T) {
+	dir, _ := os.MkdirTemp("", "treegen")
+	defer os.RemoveAll(dir)
+	out := filepath.Join(dir, "strm")
+	cfg := &Config{}
+	cfg.Strm.PublicBase = "http://nas:9537"
+	cfg.Strm.OutDir = out
+	cfg.Strm.PlayMode = "path"
+	cfg.Strm.Prune = true
+	cfg.Auth.NoToken = true
+	cfg.Cookies = []CookieEntry{{Name: "Cookie_2", Type: "115ios", Value: "x"}}
+	cfg.ActiveCookie = "Cookie_2"
+	app := &App{cfgPath: filepath.Join(dir, "config.json"), cfg: cfg}
+	app.phIndex = map[string]pathRef{}
+
+	// 模拟旧产物：旧端口 9527 + 旧路径前缀 /Media
+	_ = os.MkdirAll(filepath.Join(out, "剧"), 0o755)
+	_ = os.WriteFile(filepath.Join(out, "剧", "X.strm"),
+		[]byte("http://nas:9527/api/strm/Cookie_1/Media/剧/X.mkv\n"), 0o644)
+
+	tree := filepath.Join(dir, "t.txt")
+	_ = os.WriteFile(tree, []byte("|——根目录\n| |-剧\n| | |-X.mkv\n"), 0o644)
+	stat, err := app.generateFromTree(cfg, tree, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stat.Created != 0 || stat.Changed != 1 {
+		t.Fatalf("应原地覆盖: created=%d changed=%d", stat.Created, stat.Changed)
+	}
+	if _, err := os.Stat(filepath.Join(out, "剧", "X.mkv.strm")); !os.IsNotExist(err) {
+		t.Fatal("不该产生 X.mkv.strm 重复文件")
+	}
+	b, _ := os.ReadFile(filepath.Join(out, "剧", "X.strm"))
+	if !strings.HasSuffix(strings.TrimSpace(string(b)), "/剧/X.mkv") {
+		t.Fatalf("覆盖后内容不对: %s", b)
+	}
+}
+
 func TestGenerateFromTreeAddRemove(t *testing.T) {
 	dir, _ := os.MkdirTemp("", "treegen")
 	defer os.RemoveAll(dir)

@@ -23,9 +23,14 @@
 
 ## 版本
 
-当前 **`2.0.0-alpha.62`**，以 `consts.go` 的 `appVersion` 为准（`/api/status` 的 `version` 与页面左下角一致）。
+当前 **`2.0.0-alpha.63`**，以 `consts.go` 的 `appVersion` 为准（`/api/status` 的 `version` 与页面左下角一致）。
 
 ### 最近更新
+
+**2.0.0-alpha.63**
+
+- **修复 alpha.62 引入的重复文件**：判定「本地 strm 属于哪条视频」改为只看网盘路径，不再看整条 URL。换端口、换对外地址、换凭据后重新生成会**原地覆盖**，不会另起 `X.mkv.strm`
+- 已经被 alpha.62 生成出来的重复 `.mkv.strm`，下一次生成会自动移入回收站
 
 **2.0.0-alpha.62**
 

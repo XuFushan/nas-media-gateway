@@ -5,6 +5,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -203,39 +204,82 @@ func sameStrm(old, want string) bool {
 	return strmTarget(old) == strmTarget(want)
 }
 
-// strmBelongsTo 判断本地 strm 的内容是否确实由这条网盘路径生成
-func strmBelongsTo(cfg *Config, file, p string) bool {
+// strmRemotePath 从 strm 内容里取出网盘路径（/api/strm/<凭据>/<路径>）。
+// 短链 /p/<hash> 无法反解，返回空。
+func strmRemotePath(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.IndexAny(s, "?#"); i >= 0 {
+		s = s[:i]
+	}
+	const marker = "/api/strm/"
+	i := strings.Index(s, marker)
+	if i < 0 {
+		return ""
+	}
+	rest := s[i+len(marker):]
+	j := strings.Index(rest, "/")
+	if j < 0 {
+		return ""
+	}
+	return "/" + rest[j+1:]
+}
+
+// strmBelongsToPath 本地文件是否就是这条网盘路径的产物。
+// 换端口、换对外地址、换凭据名都不影响归属；只有网盘路径变了才算别人的。
+// 老版本的路径可能多一层前缀（如 /Media/...），按文件名兜底。
+func strmBelongsToPath(file, p string) bool {
 	b, err := os.ReadFile(file)
 	if err != nil {
 		return false
 	}
-	return sameStrm(string(b), buildTreeContent(cfg, p))
+	other := strmRemotePath(string(b))
+	if other == "" {
+		return false
+	}
+	return other == p || path.Base(other) == path.Base(p)
+}
+
+// strmIsSibling 本地文件是否属于「同目录、同主名、不同扩展名」的另一条视频
+func strmIsSibling(file, p string) bool {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return false
+	}
+	other := strmRemotePath(string(b))
+	if other == "" || other == p {
+		return false
+	}
+	if path.Dir(other) != path.Dir(p) {
+		return false
+	}
+	na, nb := path.Base(other), path.Base(p)
+	return strings.TrimSuffix(na, path.Ext(na)) == strings.TrimSuffix(nb, path.Ext(nb))
 }
 
 // findLocalStrm 找出内容确实属于 p 的本地 strm，找不到返回空。
-// 同名不同扩展名（X.mp4 / X.mkv）时不能只按文件名猜——两个文件会落到
-// X.strm 和 X.mp4.strm，按名字盲删会误删另一条视频的 strm。
 func findLocalStrm(cfg *Config, p string) string {
 	for _, c := range targetChain(cfg.Strm.OutDir, p) {
-		if strmBelongsTo(cfg, c, p) {
+		if strmBelongsToPath(c, p) {
 			return c
 		}
 	}
 	return ""
 }
 
-// localTargetFor 为一条要写入的路径挑本地文件：已经属于它的沿用，
-// 否则找第一个空位，避免覆盖同名不同扩展名的兄弟文件。
+// localTargetFor 为一条要写入的路径挑本地文件：默认用裸名 X.strm，
+// 只有它被「同目录、同主名、不同扩展名」的兄弟占用时才改用 X.mp4.strm。
+// 这样换端口/换对外地址/换凭据只会原地覆盖，不会凭空多出一份重复文件。
 func localTargetFor(cfg *Config, p string) string {
-	for _, c := range targetChain(cfg.Strm.OutDir, p) {
-		if _, err := os.Stat(c); err != nil {
-			return c // 不存在，直接用
-		}
-		if strmBelongsTo(cfg, c, p) {
+	plain := targetFor(cfg.Strm.OutDir, p)
+	if !strmIsSibling(plain, p) {
+		return plain
+	}
+	for _, c := range targetChain(cfg.Strm.OutDir, p)[1:] {
+		if !strmIsSibling(c, p) {
 			return c
 		}
 	}
-	return targetFor(cfg.Strm.OutDir, p)
+	return plain
 }
 
 // generateFromTree 读本地目录树生成 strm：
