@@ -31,10 +31,18 @@ type pathRef struct {
 	Cred string `json:"cred,omitempty"` // 这条文件属于哪个凭据（Cookie_1 / Cookie_2 …）
 }
 
-// activeCredName 当前生成任务使用的凭据名（写进 strm 的 URL 里）
+// activeCredName 当前生成任务使用的凭据名（写进 strm 的 URL 里）。
+// 只能用网页 cookie：开放平台 token 没有目录能力，一旦它被设成「生成时使用」，
+// 导出接口就会拿 Bearer token 去请求网页接口，115 直接回「登录超时」(990001)。
 func activeCredName(cfg *Config) string {
 	if cfg == nil {
 		return ""
+	}
+	if e := cfg.cookieByName(cfg.ActiveCookie); e != nil && e.Type != "115open" && strings.TrimSpace(e.Value) != "" {
+		return e.Name
+	}
+	if n := cfg.genCookieName(); n != "" {
+		return n
 	}
 	if cfg.ActiveCookie != "" {
 		return cfg.ActiveCookie
@@ -94,6 +102,28 @@ func (a *App) savePathIndex() {
 	if os.WriteFile(tmp, b, 0o644) == nil {
 		_ = os.Rename(tmp, a.pathIndexPath())
 	}
+}
+
+// pathRefKey 路径索引的键：凭据 + 带前导 / 的规范路径。
+// 生成端写的是 "/剧/X.mkv"，播放端从 URL 里取到 "剧/X.mkv"，
+// 不统一就永远命中不了，每次播放都要白跑几次列目录。
+func pathRefKey(cred, p string) string {
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return hashOfPath(cred + "|" + p)
+}
+
+// resetPathRefPC 丢掉某条路径已缓存的 pickcode（strm 内容变化后调用）
+func (a *App) resetPathRefPC(hash string) {
+	a.phMu.Lock()
+	defer a.phMu.Unlock()
+	ref, ok := a.phIndex[hash]
+	if !ok || ref.PC == "" {
+		return
+	}
+	ref.PC = ""
+	a.phIndex[hash] = ref
 }
 
 // putPathRef 记录 hash → 路径（pc 为空表示还没解析）
@@ -231,7 +261,7 @@ func (a *App) resolvePathPCOnce(cfg *Config, cli *C115, p string, useCache bool)
 					continue
 				}
 				p2 := cur + "/" + escName(it2.Name())
-				if a.putPathRefFull(hashOfPath(cred+"|"+p2), p2, it2.Pc, cred) {
+				if a.putPathRefFull(pathRefKey(cred, p2), p2, it2.Pc, cred) {
 					warmed++
 				}
 			}
@@ -329,7 +359,7 @@ func (a *App) handleStrmPath(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad strm path", http.StatusBadRequest)
 		return
 	}
-	key := hashOfPath(cred + "|" + p)
+	key := pathRefKey(cred, p)
 	if ref, hit := a.getPathRef(key); hit && ref.PC != "" {
 		a.servePlay(w, r, ref.PC)
 		return

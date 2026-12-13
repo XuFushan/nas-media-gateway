@@ -395,8 +395,8 @@ func (a *App) incrementalSync(cfg *Config) (GenStat, error) {
 				skipNonVideo++
 				continue
 			}
-			target := targetFor(cfg.Strm.OutDir, full)
-			if _, err := os.Stat(target); err != nil {
+			target := findLocalStrm(cfg, full)
+			if target == "" {
 				continue
 			}
 			if err := a.trashFile(trash, cfg.Strm.OutDir, target); err != nil {
@@ -410,9 +410,9 @@ func (a *App) incrementalSync(cfg *Config) (GenStat, error) {
 				skipNonVideo++
 				continue
 			}
-			target := targetFor(cfg.Strm.OutDir, full)
+			target := localTargetFor(cfg, full)
 			content := buildTreeContent(cfg, full)
-			if old, err := os.ReadFile(target); err == nil && strings.TrimSpace(string(old)) == content {
+			if old, err := os.ReadFile(target); err == nil && sameStrm(string(old), content) {
 				stat.Skipped++
 				continue
 			}
@@ -430,7 +430,7 @@ func (a *App) incrementalSync(cfg *Config) (GenStat, error) {
 			}
 			stat.Files++
 			applied++
-			a.putPathRefFull(hashOfPath(cred+"|"+full), full, ev.PickCode, cred)
+			a.putPathRefFull(pathRefKey(cred, full), full, ev.PickCode, cred)
 		}
 	}
 

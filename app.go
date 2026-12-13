@@ -127,6 +127,14 @@ func (a *App) snapshot() *Config {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
 	c := *a.cfg
+	// 深拷贝切片：后台会在写锁内原地改凭据元素（扫码写入、token 轮换），
+	// 浅拷贝会让锁外的读者和写者共享同一个底层数组，产生数据竞争。
+	if len(a.cfg.Cookies) > 0 {
+		c.Cookies = append([]CookieEntry(nil), a.cfg.Cookies...)
+	}
+	if len(a.cfg.Emby.Servers) > 0 {
+		c.Emby.Servers = append([]EmbyServer(nil), a.cfg.Emby.Servers...)
+	}
 	return &c
 }
 

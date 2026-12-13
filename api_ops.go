@@ -90,6 +90,12 @@ func (a *App) handleLogExport(w http.ResponseWriter, r *http.Request) {
 // handleSecret 返回明文凭据（仅限本机管理面板调用）
 func (a *App) handleSecret(w http.ResponseWriter, r *http.Request) {
 	cfg := a.snapshot()
+	// 没启用登录时，这个接口等于是把 cookie / API Key 原文交给同网段任何设备。
+	// 只放行局域网来源；公网访问必须先启用登录（会话由中间件校验）。
+	if !loginEnabled(cfg) && !isLAN(a.clientIP(cfg, r)) {
+		writeJSON(w, map[string]any{"ok": false, "error": "未启用登录时只能在局域网内查看明文"})
+		return
+	}
 	kind := r.URL.Query().Get("kind")
 	name := r.URL.Query().Get("name")
 	switch kind {

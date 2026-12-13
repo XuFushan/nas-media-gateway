@@ -155,6 +155,10 @@ type Config struct {
 	} `json:"log"`
 	// LogPlayReq 兼容旧配置，等价于 Log.Requests
 	LogPlayReq bool `json:"log_play_requests"`
+
+	// firstBoot 只在「配置文件还不存在」的首启路径上置真，不落盘：
+	// 用来区分「首次部署自动建 admin/admin」和「老配置升级」。
+	firstBoot bool
 }
 
 func (c *Config) applyDefaults() {
@@ -197,9 +201,9 @@ func (c *Config) applyDefaults() {
 	if c.Security.LoginPassHash == "" {
 		c.Security.LoginUser = ""
 	}
-	// 首次部署默认账号 admin / admin；用户登录后可自行修改。
-	// LoginInitialized 保证用户主动关闭登录后不会被重新塞回默认账号。
-	if !c.Security.LoginInitialized && c.Security.LoginUser == "" && c.Security.LoginPassHash == "" {
+	// 只有「首次部署、配置文件还不存在」时才自动创建 admin / admin。
+	// 老配置升级（缺 login_* 字段）不能凭空塞一个公开已知口令的公网登录页。
+	if c.firstBoot && !c.Security.LoginInitialized && c.Security.LoginUser == "" && c.Security.LoginPassHash == "" {
 		if h, err := hashLoginPassword("admin"); err == nil {
 			c.Security.LoginUser = "admin"
 			c.Security.LoginPassHash = h
@@ -378,6 +382,7 @@ func loadConfig(path string) (*Config, error) {
 		}
 		// 首次部署：没有配置文件就用默认值建一个，避免直接启动失败
 		var c Config
+		c.firstBoot = true
 		c.applyDefaults()
 		if derr := os.MkdirAll(filepath.Dir(path), 0o755); derr == nil {
 			_ = saveConfig(path, &c)
@@ -449,6 +454,12 @@ func clientLabel(c string) string {
 		return "Linux 客户端"
 	case "alipaymini":
 		return "支付宝小程序"
+	case "qios":
+		return "115生活苹果端"
+	case "115ios":
+		return "115苹果端"
+	case "qandroid":
+		return "115安卓端"
 	}
 	return c
 }
@@ -504,7 +515,9 @@ func (a *App) upsertCookie(name, typ, client, value string) {
 			Name: name, Type: typ, Client: client, Value: value,
 		})
 	}
-	if a.cfg.ActiveCookie == "" {
+	// 开放平台凭据不能当「生成时使用」：它没有目录能力，
+	// 设成 active 会让生成/路径解析拿 Bearer 去调网页接口。
+	if a.cfg.ActiveCookie == "" && typ != "115open" {
 		a.cfg.ActiveCookie = name
 	}
 	_ = saveConfig(a.cfgPath, a.cfg)
@@ -620,6 +633,12 @@ func (c *Config) sensitiveRefs() []*string {
 		&c.Emby.APIKey,
 		&c.EmbyProxy.APIKey,
 		&c.Auth.Token,
+		// 开放平台 access_token 是运行时续期后落盘的，不加密等于把可直接调 115 的凭据明文写盘
+		&c.Open.AccessToken,
+		// 签名密钥泄漏可以伪造任意播放地址
+		&c.Auth.SignKey,
+		// 面板密码哈希（不开登录时为空，开了就不该明文躺在配置里）
+		&c.Security.LoginPassHash,
 	}
 	for i := range c.Cookies {
 		out = append(out, &c.Cookies[i].Value)

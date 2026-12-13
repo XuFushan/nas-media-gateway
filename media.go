@@ -63,7 +63,15 @@ func (a *App) handleMediaResolve(w http.ResponseWriter, r *http.Request, cfg *Co
 		writeJSON(w, map[string]any{"ok": false, "error": "缺少 id"})
 		return
 	}
-	p := a.itemPath(srv, strings.TrimSpace(r.URL.Query().Get("token")), id)
+	// 开了播放 Token / 签名后，strm 里的地址本身就是凭证。
+	// 调用方没带 Emby token 时不能再用服务端 APIKey 兜底，
+	// 否则反代端口上谁都能用一个 item id 换到带全局令牌的播放地址。
+	reqToken := strings.TrimSpace(r.URL.Query().Get("token"))
+	if reqToken == "" && (strings.TrimSpace(cfg.Auth.Token) != "" || cfg.Auth.SignStrm) {
+		writeJSON(w, map[string]any{"ok": false, "error": "缺少访问令牌，请在 Emby 客户端内使用"})
+		return
+	}
+	p := a.itemPath(srv, reqToken, id)
 	if p == "" {
 		writeJSON(w, map[string]any{"ok": false, "error": "查不到这个片子的路径"})
 		return

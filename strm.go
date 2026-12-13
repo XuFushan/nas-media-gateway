@@ -159,7 +159,7 @@ func (a *App) generate() (GenStat, error) {
 			cred := activeCredName(cfg)
 			entry = "/api/strm/"
 			id = escapeSegment(cred) + "/" + escapePathSegments(p)
-			key := hashOfPath(cred + "|" + p)
+			key := pathRefKey(cred, p)
 			if a.putPathRefFull(key, p, pc, cred) {
 				pathIdxChanged = true
 			}

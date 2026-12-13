@@ -95,23 +95,7 @@ func TestTargetForAndContentShape(t *testing.T) {
 	}
 }
 
-// 同名不同扩展名不能互相覆盖
-func TestUniqueTargetCollision(t *testing.T) {
-	used := map[string]bool{}
-	a := uniqueTarget("/out", "/dir/X.mp4", used)
-	b := uniqueTarget("/out", "/dir/X.mkv", used)
-	if a == b {
-		t.Fatalf("撞名了：%s == %s", a, b)
-	}
-	if a != "/out/dir/X.strm" || b != "/out/dir/X.mkv.strm" {
-		t.Fatalf("命名不符合预期: %s / %s", a, b)
-	}
-	// 再撞一次要有编号
-	c := uniqueTarget("/out", "/dir/X.mp4", used)
-	if c == a || c == b {
-		t.Fatalf("第三次仍撞名: %s", c)
-	}
-}
+// 同名不同扩展名不能互相覆盖（见 TestLocalTargetForSiblings / TestGenerateFromTreeSameNameDifferentExt）
 
 // 115 导出的树第一层是"被导出的文件夹自己"，必须剥掉
 func TestStripRootLevel(t *testing.T) {
@@ -120,19 +104,49 @@ func TestStripRootLevel(t *testing.T) {
 	if len(got) != 2 || got[0] != "/A/1.mkv" || got[1] != "/B.mkv" {
 		t.Fatalf("strip 结果 = %v", got)
 	}
-	// 名字对不上就不剥
-	keep := stripRootLevel(in, "/Media")
-	if keep[0] != "/云下载/A/1.mkv" {
-		t.Fatalf("不该剥却剥了: %v", keep)
+	// 根目录在网盘里被改名：配置名对不上，但所有路径共享同一个第一层 → 按位置剥
+	renamed := stripRootLevel(in, "/Media")
+	if len(renamed) != 2 || renamed[0] != "/A/1.mkv" || renamed[1] != "/B.mkv" {
+		t.Fatalf("改名后应按位置剥: %v", renamed)
 	}
-	// 只有部分路径带前缀也不剥
+	// 第一层不统一就不剥（宁可保持原样，也不写错地址）
 	mixed := stripRootLevel([]string{"/云下载/A.mkv", "/别的/B.mkv"}, "/云下载")
 	if mixed[0] != "/云下载/A.mkv" {
 		t.Fatalf("混合情况不该剥: %v", mixed)
 	}
 }
 
-// 目录树生成：新增、删除（对比上一棵树）、只留两棵
+// 开启播放签名后 e=/s= 每次生成都不同，比较必须忽略它们，
+// 否则「跳过」永远不成立：每轮全量重写 + 触发 Emby 全库扫描。
+func TestSameStrmIgnoresSignature(t *testing.T) {
+	a := "http://nas:9527/api/strm/Cookie_2/剧/X.mkv?e=111&s=aaaa"
+	b := "http://nas:9527/api/strm/Cookie_2/剧/X.mkv?e=222&s=bbbb"
+	if !sameStrm(a, b) {
+		t.Fatal("签名参数不同但目标相同，应视为同一条")
+	}
+	c := "http://nas:9527/api/strm/Cookie_2/剧/Y.mkv?e=111&s=aaaa"
+	if sameStrm(a, c) {
+		t.Fatal("不同目标不能视为同一条")
+	}
+	d := "http://nas:9527/api/strm/Cookie_2/剧/X.mkv?k=tok&e=111&s=aaaa"
+	if sameStrm(a, d) {
+		t.Fatal("业务参数 k 不同应视为不同")
+	}
+	if !sameStrm("http://nas:9527/api/strm/Cookie_2/剧/X.mkv", a) {
+		t.Fatal("未签名的旧文件与签名版应视为同一条")
+	}
+}
+
+// 生成端（带前导 /）与播放端（无前导 /）必须算出同一个索引键，
+// 否则生成时预置的 pickcode 永远命中不了，每次播放都白跑几次列目录。
+func TestPathRefKeyNormalizes(t *testing.T) {
+	if pathRefKey("Cookie_2", "/剧/X.mkv") != pathRefKey("Cookie_2", "剧/X.mkv") {
+		t.Fatal("前导 / 不同不应产生不同索引键")
+	}
+	if pathRefKey("Cookie_2", "/剧/X.mkv") == pathRefKey("Cookie_3", "/剧/X.mkv") {
+		t.Fatal("不同凭据必须区分")
+	}
+}
 func TestGenerateFromTreeAddRemove(t *testing.T) {
 	dir, _ := os.MkdirTemp("", "treegen")
 	defer os.RemoveAll(dir)
@@ -536,5 +550,83 @@ func TestGenerateFromTreeSkipsUnchanged(t *testing.T) {
 	}
 	if stat.Skipped != 2 || stat.Created != 0 || stat.Changed != 0 {
 		t.Fatalf("第二次应全部跳过: skipped=%d created=%d changed=%d", stat.Skipped, stat.Created, stat.Changed)
+	}
+}
+
+// 同名不同扩展名：删掉 X.mp4 不能把还在树里的 X.mkv 的 strm 一起清掉。
+// 两个文件分别落在 X.strm 和 X.mp4.strm，旧的清理逻辑只按文件名推算，
+// 会把 X.strm（属于 mkv）当成 mp4 的产物移进回收站。
+func TestGenerateFromTreeSameNameDifferentExt(t *testing.T) {
+	dir, _ := os.MkdirTemp("", "treegen")
+	defer os.RemoveAll(dir)
+	out := filepath.Join(dir, "strm")
+	cfg := &Config{}
+	cfg.Strm.PublicBase = "http://nas:9527"
+	cfg.Strm.OutDir = out
+	cfg.Strm.PlayMode = "path"
+	cfg.Strm.Prune = true
+	cfg.Auth.NoToken = true
+	cfg.Cookies = []CookieEntry{{Name: "Cookie_2", Type: "115web", Value: "x"}}
+	cfg.ActiveCookie = "Cookie_2"
+	app := &App{cfgPath: filepath.Join(dir, "config.json"), cfg: cfg}
+	app.phIndex = map[string]pathRef{}
+
+	t1 := filepath.Join(dir, "tree-1.txt")
+	_ = os.WriteFile(t1, []byte("|——根目录\n| |-剧\n| | |-X.mkv\n| | |-X.mp4\n"), 0o644)
+	if _, err := app.generateFromTree(cfg, t1, ""); err != nil {
+		t.Fatal(err)
+	}
+	mkvFile := filepath.Join(out, "剧", "X.strm")
+	mp4File := filepath.Join(out, "剧", "X.mp4.strm")
+	if b, err := os.ReadFile(mkvFile); err != nil || !strings.HasSuffix(strings.TrimSpace(string(b)), "/剧/X.mkv") {
+		t.Fatalf("X.strm 应该属于 mkv: err=%v content=%q", err, b)
+	}
+	if b, err := os.ReadFile(mp4File); err != nil || !strings.HasSuffix(strings.TrimSpace(string(b)), "/剧/X.mp4") {
+		t.Fatalf("X.mp4.strm 应该属于 mp4: err=%v content=%q", err, b)
+	}
+
+	// 第二次：mp4 从网盘消失，只剩 mkv
+	t2 := filepath.Join(dir, "tree-2.txt")
+	_ = os.WriteFile(t2, []byte("|——根目录\n| |-剧\n| | |-X.mkv\n"), 0o644)
+	stat, err := app.generateFromTree(cfg, t2, t1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stat.Removed != 1 {
+		t.Fatalf("应当只清理 1 个（mp4），实际 removed=%d", stat.Removed)
+	}
+	if _, err := os.Stat(mp4File); !os.IsNotExist(err) {
+		t.Errorf("X.mp4.strm 应该被清理")
+	}
+	if b, err := os.ReadFile(mkvFile); err != nil || !strings.HasSuffix(strings.TrimSpace(string(b)), "/剧/X.mkv") {
+		t.Errorf("X.strm（mkv）不该被动过: err=%v content=%q", err, b)
+	}
+}
+
+// localTargetFor / findLocalStrm 必须按内容判断归属，不能只看文件名
+func TestLocalTargetForSiblings(t *testing.T) {
+	dir, _ := os.MkdirTemp("", "target")
+	defer os.RemoveAll(dir)
+	cfg := &Config{}
+	cfg.Strm.PublicBase = "http://nas:9527"
+	cfg.Strm.OutDir = dir
+	cfg.Strm.PlayMode = "path"
+	cfg.Cookies = []CookieEntry{{Name: "Cookie_2", Type: "115web", Value: "x"}}
+	cfg.ActiveCookie = "Cookie_2"
+
+	_ = os.MkdirAll(filepath.Join(dir, "剧"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "剧", "X.strm"), []byte(buildTreeContent(cfg, "/剧/X.mkv")+"\n"), 0o644)
+
+	if got := localTargetFor(cfg, "/剧/X.mp4"); got != filepath.Join(dir, "剧", "X.mp4.strm") {
+		t.Fatalf("mp4 应落到 X.mp4.strm，实际 %s", got)
+	}
+	if got := localTargetFor(cfg, "/剧/X.mkv"); got != filepath.Join(dir, "剧", "X.strm") {
+		t.Fatalf("mkv 应沿用自己的 X.strm，实际 %s", got)
+	}
+	if got := findLocalStrm(cfg, "/剧/X.mkv"); got != filepath.Join(dir, "剧", "X.strm") {
+		t.Fatalf("findLocalStrm(mkv) = %q", got)
+	}
+	if got := findLocalStrm(cfg, "/剧/X.mp4"); got != "" {
+		t.Fatalf("findLocalStrm(mp4) 应为空，实际 %q", got)
 	}
 }

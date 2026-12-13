@@ -47,25 +47,62 @@ func (a *App) prevTreeName(name string) string {
 
 // stripRootLevel 去掉 115 导出树的第一层（它等于被导出文件夹自己的名字）。
 // 例：root_name=/云下载，树里是 /云下载/AB/1.mp4 → 变成 /AB/1.mp4。
-// 只有当**所有**路径都以该名字开头时才剥，避免误伤。
+//
+// 两种剥法：
+//  1. 配置的 root_name 和树的第一层一致 → 按名字剥；
+//  2. 不一致（网盘里把被监控的根目录改过名）→ 只要所有路径共享同一个第一层，
+//     就按位置剥掉它。否则生成出来的路径会多一层，播放解析从 root_cid 往下
+//     必然找不到 → 整库 502，而且清理会把这些"新路径"之外的旧 strm 全部移走。
+//     路径第一层不统一时保持原样（宁可报错，也不写错地址）。
 func stripRootLevel(paths []string, rootName string) []string {
 	base := strings.TrimSpace(rootName)
 	base = strings.Trim(base, "/")
 	if i := strings.LastIndex(base, "/"); i >= 0 {
 		base = base[i+1:]
 	}
-	if base == "" || len(paths) == 0 {
+	if len(paths) == 0 {
+		return paths
+	}
+	if base == "" {
+		// 没配置监控路径名，树的第一层就是内容本身，不能剥
 		return paths
 	}
 	prefix := "/" + base + "/"
+	allMatch := true
 	for _, p := range paths {
 		if !strings.HasPrefix(p, prefix) {
-			return paths
+			allMatch = false
+			break
 		}
 	}
+	if allMatch {
+		out := make([]string, 0, len(paths))
+		for _, p := range paths {
+			out = append(out, p[len(prefix)-1:])
+		}
+		return out
+	}
+	// 按位置兜底：取所有路径共同的第一层
+	firstOf := func(p string) string {
+		q := strings.TrimPrefix(p, "/")
+		if i := strings.Index(q, "/"); i >= 0 {
+			return q[:i]
+		}
+		return ""
+	}
+	first := firstOf(paths[0])
+	if first == "" {
+		return paths
+	}
+	for _, p := range paths {
+		if firstOf(p) != first {
+			return paths // 顶层不统一，不敢剥
+		}
+	}
+	cutPrefix := "/" + first + "/"
 	out := make([]string, 0, len(paths))
 	for _, p := range paths {
-		out = append(out, p[len(prefix)-1:])
+		out = append(out, p[len(cutPrefix)-1:])
 	}
 	return out
 }
@@ -81,7 +118,7 @@ func buildTreeContent(cfg *Config, p string) string {
 	// 超长路径（>2000 字符的 URL）很多播放器不认，改用 hash 短链；
 	// /p/<hash> 会从路径索引里反查回完整路径。
 	if len(base)+len(encPath) > 2000 {
-		h := hashOfPath(cred + "|" + p)
+		h := pathRefKey(cred, p)
 		encPath = "/p/" + h + strings.ToLower(pathExt(p))
 		canonical = encPath
 	}
@@ -122,27 +159,83 @@ func targetFor(outDir, p string) string {
 	return filepath.Join(outDir, filepath.Join(segs...))
 }
 
-// uniqueTarget 同名不同扩展名（X.mp4 / X.mkv）会撞到同一个 X.strm，
-// 这里给后来者带上扩展名，避免每轮互相覆盖。
-func uniqueTarget(outDir, p string, used map[string]bool) string {
+// targetChain 一条网盘路径可能落在的本地 strm 候选：先是 X.strm，
+// 再是 X.mp4.strm，最后是 X (2).strm…（同名不同扩展名的撞名顺序）。
+func targetChain(outDir, p string) []string {
 	t := targetFor(outDir, p)
-	if !used[t] {
-		used[t] = true
-		return t
-	}
 	base := strings.TrimSuffix(t, ".strm")
-	alt := base + pathExt(p) + ".strm"
-	if !used[alt] {
-		used[alt] = true
-		return alt
+	out := make([]string, 0, 4)
+	out = append(out, t, base+pathExt(p)+".strm")
+	for i := 2; i <= 9; i++ {
+		out = append(out, fmt.Sprintf("%s (%d).strm", base, i))
 	}
-	for i := 2; ; i++ {
-		cand := fmt.Sprintf("%s (%d).strm", base, i)
-		if !used[cand] {
-			used[cand] = true
-			return cand
+	return out
+}
+
+// strmTarget 去掉签名参数（e=/s=）后的 strm 目标地址。
+// 开启播放签名后 e= 每次生成都不同，逐字节比较会让「跳过」永远不成立，
+// 每轮把全库 strm 重写一遍并触发 Emby 全库扫描。
+func strmTarget(s string) string {
+	s = strings.TrimSpace(s)
+	i := strings.Index(s, "?")
+	if i < 0 {
+		return s
+	}
+	base, q := s[:i], s[i+1:]
+	keep := make([]string, 0, 4)
+	for _, kv := range strings.Split(q, "&") {
+		if kv == "" {
+			continue
+		}
+		if strings.HasPrefix(kv, "e=") || strings.HasPrefix(kv, "s=") {
+			continue
+		}
+		keep = append(keep, kv)
+	}
+	if len(keep) == 0 {
+		return base
+	}
+	return base + "?" + strings.Join(keep, "&")
+}
+
+// sameStrm 两条 strm 是否指向同一条视频（忽略会变化的签名参数）
+func sameStrm(old, want string) bool {
+	return strmTarget(old) == strmTarget(want)
+}
+
+// strmBelongsTo 判断本地 strm 的内容是否确实由这条网盘路径生成
+func strmBelongsTo(cfg *Config, file, p string) bool {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return false
+	}
+	return sameStrm(string(b), buildTreeContent(cfg, p))
+}
+
+// findLocalStrm 找出内容确实属于 p 的本地 strm，找不到返回空。
+// 同名不同扩展名（X.mp4 / X.mkv）时不能只按文件名猜——两个文件会落到
+// X.strm 和 X.mp4.strm，按名字盲删会误删另一条视频的 strm。
+func findLocalStrm(cfg *Config, p string) string {
+	for _, c := range targetChain(cfg.Strm.OutDir, p) {
+		if strmBelongsTo(cfg, c, p) {
+			return c
 		}
 	}
+	return ""
+}
+
+// localTargetFor 为一条要写入的路径挑本地文件：已经属于它的沿用，
+// 否则找第一个空位，避免覆盖同名不同扩展名的兄弟文件。
+func localTargetFor(cfg *Config, p string) string {
+	for _, c := range targetChain(cfg.Strm.OutDir, p) {
+		if _, err := os.Stat(c); err != nil {
+			return c // 不存在，直接用
+		}
+		if strmBelongsTo(cfg, c, p) {
+			return c
+		}
+	}
+	return targetFor(cfg.Strm.OutDir, p)
 }
 
 // generateFromTree 读本地目录树生成 strm：
@@ -187,21 +280,22 @@ func (a *App) generateFromTree(cfg *Config, localPath, prevPath string) (GenStat
 	}
 
 	cred := activeCredName(cfg)
-	// 排序保证处理顺序确定（撞名时谁保留原名是稳定的）
+	// 排序保证处理顺序确定
 	sort.Strings(paths)
 	perFileLog := 0
 	cur := make(map[string]bool, len(paths))      // 本次树里的视频路径
 	expected := make(map[string]bool, len(paths)) // 本次生成的本地 strm 文件
-	used := make(map[string]bool, len(paths))     // 已占用的本地路径（防撞名）
 	for i, p := range paths {
 		cur[p] = true
-		target := uniqueTarget(cfg.Strm.OutDir, p, used)
+		// 按磁盘上的实际内容判断「谁占着 X.strm」，别再让排序决定归属：
+		// 否则新增一个排序更靠前的同名文件，会把裸名悄悄换给另一条视频。
+		target := localTargetFor(cfg, p)
 		expected[target] = true
 		content := buildTreeContent(cfg, p)
 		// 记录路径索引（pickcode 留空，播放时再解析）
-		a.putPathRefFull(hashOfPath(cred+"|"+p), p, "", cred)
+		a.putPathRefFull(pathRefKey(cred, p), p, "", cred)
 
-		if old, err := os.ReadFile(target); err == nil && strings.TrimSpace(string(old)) == content {
+		if old, err := os.ReadFile(target); err == nil && sameStrm(string(old), content) {
 			stat.Skipped++
 			stat.Files++
 			continue
@@ -221,6 +315,9 @@ func (a *App) generateFromTree(cfg *Config, localPath, prevPath string) (GenStat
 			a.logf("[ERR] strm 写入失败 %s｜%v", target, err)
 			continue
 		}
+		// strm 内容变了说明网盘里这条可能换过文件，丢掉旧 pickcode 重新解析，
+		// 否则会一直 302 到旧文件（换片源后表现为"播错片"）。
+		a.resetPathRefPC(pathRefKey(cred, p))
 		stat.Files++
 		// 逐条成功日志：最多打 200 条，避免首次全量刷爆日志
 		if perFileLog < 200 {
@@ -253,8 +350,8 @@ func (a *App) generateFromTree(cfg *Config, localPath, prevPath string) (GenStat
 					if cur[p] {
 						continue
 					}
-					target := targetFor(cfg.Strm.OutDir, p)
-					if _, err := os.Stat(target); err != nil {
+					target := findLocalStrm(cfg, p)
+					if target == "" {
 						continue
 					}
 					if err := a.trashFile(trash, cfg.Strm.OutDir, target); err != nil {

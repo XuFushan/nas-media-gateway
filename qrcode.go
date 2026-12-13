@@ -124,16 +124,20 @@ func (s *qrSession) cookieHeader(u *url.URL) string {
 	return strings.Join(parts, "; ")
 }
 
-// sessionCookies 把整条会话收到的 cookie（不含凭据本体）拼成 "a=1; b=2"
+// sessionCookies 把整条会话收到的 cookie（不含凭据本体）拼成 "a=1; b=2"。
+// 同名 cookie 可能出现在多个 host 上，这里只取第一个，避免拼出重复键。
 func (s *qrSession) sessionCookies(skip map[string]bool) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	seen := map[string]bool{}
 	names := make([]string, 0, len(s.cookies))
 	for _, m := range s.cookies {
 		for k := range m {
-			if !skip[k] {
-				names = append(names, k)
+			if skip[k] || seen[k] {
+				continue
 			}
+			seen[k] = true
+			names = append(names, k)
 		}
 	}
 	sort.Strings(names)
@@ -429,8 +433,11 @@ func (a *App) handleQRPoll(w http.ResponseWriter, r *http.Request) {
 	case 0:
 		writeJSON(w, map[string]any{"status": 0, "msg": "等待扫码"})
 	case 1:
-		if sess.LastStatus != 1 {
-			sess.LastStatus = 1
+		sess.mu.Lock()
+		first := sess.LastStatus != 1
+		sess.LastStatus = 1
+		sess.mu.Unlock()
+		if first {
 			a.logf("[AUTH] 扫码已扫描 等待确认｜%s", sess.Client)
 		}
 		writeJSON(w, map[string]any{"status": 1, "msg": "已扫描，请在手机上确认"})
