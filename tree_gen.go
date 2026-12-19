@@ -114,12 +114,15 @@ func stripRootLevel(paths []string, rootName string) []string {
 func buildTreeContent(cfg *Config, p string) string {
 	base := strings.TrimRight(cfg.Strm.PublicBase, "/")
 	cred := activeCredName(cfg)
-	encPath := "/api/strm/" + escapeSegment(cred) + "/" + escapePathSegments(p)
-	canonical := "/api/strm/" + cred + "/" + strings.TrimPrefix(p, "/")
+	// URL 里写「账号稳定标识」而不是凭据名：同一 115 账号改凭据名/重新扫码
+	// 都不会改变 strm 内容，也就不会触发 Emby 把它们当成新文件重新扫描。
+	ident := credIdent(cfg, cred)
+	encPath := "/api/strm/" + escapeSegment(ident) + "/" + escapePathSegments(p)
+	canonical := "/api/strm/" + ident + "/" + strings.TrimPrefix(p, "/")
 	// 超长路径（>2000 字符的 URL）很多播放器不认，改用 hash 短链；
 	// /p/<hash> 会从路径索引里反查回完整路径。
 	if len(base)+len(encPath) > 2000 {
-		h := pathRefKey(cred, p)
+		h := pathRefKey(ident, p)
 		encPath = "/p/" + h + strings.ToLower(pathExt(p))
 		canonical = encPath
 	}
@@ -324,6 +327,7 @@ func (a *App) generateFromTree(cfg *Config, localPath, prevPath string) (GenStat
 	}
 
 	cred := activeCredName(cfg)
+	ident := credIdent(cfg, cred)
 	// 排序保证处理顺序确定
 	sort.Strings(paths)
 	perFileLog := 0
@@ -337,7 +341,7 @@ func (a *App) generateFromTree(cfg *Config, localPath, prevPath string) (GenStat
 		expected[target] = true
 		content := buildTreeContent(cfg, p)
 		// 记录路径索引（pickcode 留空，播放时再解析）
-		a.putPathRefFull(pathRefKey(cred, p), p, "", cred)
+		a.putPathRefFull(pathRefKey(ident, p), p, "", cred)
 
 		if old, err := os.ReadFile(target); err == nil && sameStrm(string(old), content) {
 			stat.Skipped++
@@ -361,7 +365,7 @@ func (a *App) generateFromTree(cfg *Config, localPath, prevPath string) (GenStat
 		}
 		// strm 内容变了说明网盘里这条可能换过文件，丢掉旧 pickcode 重新解析，
 		// 否则会一直 302 到旧文件（换片源后表现为"播错片"）。
-		a.resetPathRefPC(pathRefKey(cred, p))
+		a.resetPathRefPC(pathRefKey(ident, p))
 		stat.Files++
 		// 逐条成功日志：最多打 200 条，避免首次全量刷爆日志
 		if perFileLog < 200 {
@@ -420,7 +424,10 @@ func (a *App) generateFromTree(cfg *Config, localPath, prevPath string) (GenStat
 	}
 
 	a.savePathIndex()
-	if stat.Created+stat.Changed+stat.Removed > 0 {
+	// 只有新增/删除改变了条目结构才需要通知 Emby 刷库。
+	// 纯内容变化（换凭据/换对外地址等）不刷：Emby 扫库本来就不会对 strm 跑 ffprobe，
+	// 而播放时我们的反代每次都会重读本地 strm 换路径，不依赖 Emby 里存的旧地址。
+	if stat.Created+stat.Removed > 0 {
 		a.refreshEmby(cfg)
 	}
 	return stat, nil

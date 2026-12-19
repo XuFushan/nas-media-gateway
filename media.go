@@ -397,7 +397,7 @@ func (a *App) servePlay(w http.ResponseWriter, r *http.Request, pc string) {
 		}
 		rng := r.Header.Get("Range")
 		if len(rng) > 40 {
-			rng = rng[:40] + "…"
+			rng = truncateUTF8(rng, 40) + "…"
 		}
 		a.logf("[DBG] 取流 %s｜%s｜%s｜%s｜range=%s", a.fileName(pc), hitTag, host, clientDesc(r), rng)
 	}
@@ -409,7 +409,7 @@ func (a *App) servePlay(w http.ResponseWriter, r *http.Request, pc string) {
 		}
 		p := r.URL.Path
 		if len(p) > 90 {
-			p = p[:90] + "…"
+			p = truncateUTF8(p, 90) + "…"
 		}
 		a.logf("[PLAY] 302｜%s｜%s｜%s", p, host, clientDesc(r))
 	}

@@ -28,7 +28,7 @@ var errPathNotResolved = errors.New("这个路径在网盘里找不到（可能�
 type pathRef struct {
 	Path string `json:"path"`
 	PC   string `json:"pc,omitempty"`
-	Cred string `json:"cred,omitempty"` // 这条文件属于哪个凭据（Cookie_1 / Cookie_2 …）
+	Cred string `json:"cred,omitempty"` // 写入该条索引时使用的凭据标识（账号稳定标识或凭据名）
 }
 
 // activeCredName 当前生成任务使用的凭据名（写进 strm 的 URL 里）。
@@ -49,6 +49,75 @@ func activeCredName(cfg *Config) string {
 	}
 	if len(cfg.Cookies) > 0 {
 		return cfg.Cookies[0].Name
+	}
+	return ""
+}
+
+// cookieUID 从 115 cookie 里取账号 UID。
+// web 模式的 UID 形如 80001607_A1_1797174916，去掉 _ 后面的设备/时间后缀，
+// 这样同一账号不同客户端、不同时间登录得到的都是同一个值。
+func cookieUID(v string) string {
+	for _, part := range strings.Split(v, ";") {
+		k, val, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok || !strings.EqualFold(strings.TrimSpace(k), "UID") {
+			continue
+		}
+		val = strings.TrimSpace(val)
+		if i := strings.IndexByte(val, '_'); i > 0 {
+			val = val[:i]
+		}
+		if val != "" {
+			return val
+		}
+	}
+	return ""
+}
+
+// uidIdent 账号 UID → 写进 strm URL 的稳定标识。
+// 带 u 前缀，和凭据名区分开；只放哈希，不暴露真实 UID。
+func uidIdent(uid string) string {
+	if uid == "" {
+		return ""
+	}
+	return "u" + hashOfPath("115uid|"+uid)
+}
+
+// credStableKey 凭据名 → 稳定标识。
+// 同一 115 账号无论凭据叫什么、重新扫码多少次，这个值都不变，
+// 所以 strm 里的 URL 和路径索引键都不需要重写。
+// 取不到 UID（开放平台 token、空值、格式异常）时返回空，调用方退回凭据名。
+func credStableKey(cfg *Config, name string) string {
+	if cfg == nil {
+		return ""
+	}
+	e := cfg.cookieByName(name)
+	if e == nil || e.Type == "115open" {
+		return ""
+	}
+	return uidIdent(cookieUID(e.Value))
+}
+
+// credIdent 生成与播放共用的凭据标识：能拿到 UID 就用稳定标识，否则退回凭据名。
+func credIdent(cfg *Config, name string) string {
+	if k := credStableKey(cfg, name); k != "" {
+		return k
+	}
+	return name
+}
+
+// credNameByStableKey 按稳定标识找回当前配置里的凭据名；
+// 同一账号有多条凭据时优先「生成时使用」的那条。
+func credNameByStableKey(cfg *Config, ident string) string {
+	if cfg == nil || ident == "" {
+		return ""
+	}
+	if n := activeCredName(cfg); n != "" && credStableKey(cfg, n) == ident {
+		return n
+	}
+	for _, e := range cfg.Cookies {
+		if credStableKey(cfg, e.Name) == ident {
+			return e.Name
+		}
 	}
 	return ""
 }
@@ -193,6 +262,12 @@ func (a *App) resolvePathPCOnce(cfg *Config, cli *C115, p string, useCache bool)
 		return "", errPathNotResolved
 	}
 	cred := activeCredName(cfg)
+	// 同目录预热写入的索引键必须和 strm URL 里的凭据标识一致：
+	// 用这次解析实际使用的 cookie 的账号标识，而不是固定用活动凭据名。
+	ident := credIdent(cfg, cred)
+	if uid := cookieUID(cli.Cookie); uid != "" {
+		ident = uidIdent(uid)
+	}
 	// 播放是交互操作，不用扫描那种 300ms 节流；100ms 足够避免突发
 	const pace = 100 * time.Millisecond
 	cid := cfg.Strm.RootCID
@@ -261,7 +336,7 @@ func (a *App) resolvePathPCOnce(cfg *Config, cli *C115, p string, useCache bool)
 					continue
 				}
 				p2 := cur + "/" + escName(it2.Name())
-				if a.putPathRefFull(pathRefKey(cred, p2), p2, it2.Pc, cred) {
+				if a.putPathRefFull(pathRefKey(ident, p2), p2, it2.Pc, cred) {
 					warmed++
 				}
 			}
@@ -367,8 +442,13 @@ func (a *App) handleStrmPath(w http.ResponseWriter, r *http.Request) {
 
 	cli := newC115ByName(cfg, cred)
 	if cli.Cookie == "" && cli.Token == "" {
-		// URL 里的凭据名在配置里找不到（改过名/换过号）：退回活动凭据再试一次
-		cli = a.activeClient(cfg)
+		// URL 里可能是凭据名（老 strm）或账号稳定标识（新 strm）：
+		// 先按稳定标识找当前配置里的凭据，再退回活动凭据。
+		if name := credNameByStableKey(cfg, cred); name != "" {
+			cli = newC115ByName(cfg, name)
+		} else {
+			cli = a.activeClient(cfg)
+		}
 	}
 	t0 := time.Now()
 	pc, err := a.resolvePathPC(cfg, cli, p)

@@ -157,9 +157,10 @@ func (a *App) generate() (GenStat, error) {
 		id := pc
 		if pathMode {
 			cred := activeCredName(cfg)
+			ident := credIdent(cfg, cred)
 			entry = "/api/strm/"
-			id = escapeSegment(cred) + "/" + escapePathSegments(p)
-			key := pathRefKey(cred, p)
+			id = escapeSegment(ident) + "/" + escapePathSegments(p)
+			key := pathRefKey(ident, p)
 			if a.putPathRefFull(key, p, pc, cred) {
 				pathIdxChanged = true
 			}
@@ -228,9 +229,9 @@ func (a *App) generate() (GenStat, error) {
 		a.savePathIndex()
 	}
 
-	changed := stat.Created + stat.Changed + stat.Removed
-	if changed > 0 {
-		// 只有真的变了才通知媒体服务器，避免高频轮询把 Emby 刷爆
+	// 只有新增/删除改变了条目结构才通知媒体服务器；纯内容变化不刷库
+	// （扫库不会探测 strm，播放路径由反代按本地 strm 实时改写）。
+	if stat.Created+stat.Removed > 0 {
 		a.refreshEmby(cfg)
 	}
 	return stat, nil

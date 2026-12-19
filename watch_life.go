@@ -366,6 +366,7 @@ func (a *App) incrementalSync(cfg *Config) (GenStat, error) {
 	}
 
 	cred := activeCredName(cfg)
+	ident := credIdent(cfg, cred)
 	trash := a.newTrashDir()
 	applied := 0
 	skipBrowse, skipOut, skipNonVideo := 0, 0, 0
@@ -430,7 +431,7 @@ func (a *App) incrementalSync(cfg *Config) (GenStat, error) {
 			}
 			stat.Files++
 			applied++
-			a.putPathRefFull(pathRefKey(cred, full), full, ev.PickCode, cred)
+			a.putPathRefFull(pathRefKey(ident, full), full, ev.PickCode, cred)
 		}
 	}
 

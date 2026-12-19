@@ -28,7 +28,7 @@ func clientDesc(r *http.Request) string {
 		ua = "无 UA"
 	}
 	if len(ua) > 60 {
-		ua = ua[:60] + "…"
+		ua = truncateUTF8(ua, 60) + "…"
 	}
 	return ua + "｜" + clientIP(r)
 }
@@ -59,11 +59,14 @@ func (a *App) activeClient(cfg *Config) *C115 {
 	return newC115ByName(cfg, cfg.genCookieName())
 }
 
+// truncate 按字节上限截断日志/错误文本，但保证不切断 UTF-8 字符。
+// 直接 s[:n] 会把中文砍成半个字节序列，日志文件里就会出现非法 UTF-8，
+// 导出后用严格的编辑器/工具打开会报乱码。
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n] + "…"
+	return truncateUTF8(s, n) + "…"
 }
 
 // isMaskValue 判断一个值是不是界面上回传的「掩码占位符」。
