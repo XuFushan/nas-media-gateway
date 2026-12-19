@@ -139,6 +139,10 @@ docker compose -f deploy/fnos-compose.yml up -d
 > 需要本机构建时，飞牛的 Docker 面板不能 build 本地目录：在飞牛设置里**临时开启 SSH**（设置 → 远程访问 → SSH），
 > `cd /vol1/1000/docker/nasmanager && docker build -f deploy/Dockerfile -t nasmanager:latest .`，完成后可以把 SSH 关掉。
 
+> 飞牛 Docker 页面里本容器**不显示「端口跳转」图标是正常的**：容器用 `network_mode: host`（要连宿主机 `127.0.0.1` 的 Emby），
+> 没有 Docker 端口映射，飞牛界面只对「宿主端口:容器端口」映射的容器显示跳转图标。直接访问 `http://<NAS-IP>:9537`
+> （或你配置的端口）即可。**不要为了这个图标改成 bridge + ports**——那样容器里的 `127.0.0.1` 就连不到宿主机上的 Emby 了。
+
 ---
 
 ## 4. 验证
