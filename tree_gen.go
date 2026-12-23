@@ -331,6 +331,8 @@ func (a *App) generateFromTree(cfg *Config, localPath, prevPath string) (GenStat
 	// 排序保证处理顺序确定
 	sort.Strings(paths)
 	perFileLog := 0
+	// 本次真正新增/移除的本地 strm 路径，生成完用来通知 Emby（只刷这些路径所在的目录）
+	var createdLocal, removedLocal []string
 	cur := make(map[string]bool, len(paths))      // 本次树里的视频路径
 	expected := make(map[string]bool, len(paths)) // 本次生成的本地 strm 文件
 	for i, p := range paths {
@@ -353,15 +355,20 @@ func (a *App) generateFromTree(cfg *Config, localPath, prevPath string) (GenStat
 			a.logf("[ERR] 目录创建失败 %s｜%v", filepath.Dir(target), err)
 			continue
 		}
+		isNew := false
 		if _, err := os.Stat(target); err == nil {
 			stat.Changed++
 		} else {
 			stat.Created++
+			isNew = true
 		}
 		if err := os.WriteFile(target, []byte(content+"\n"), 0o644); err != nil {
 			stat.Failed++
 			a.logf("[ERR] strm 写入失败 %s｜%v", target, err)
 			continue
+		}
+		if isNew {
+			createdLocal = append(createdLocal, target)
 		}
 		// strm 内容变了说明网盘里这条可能换过文件，丢掉旧 pickcode 重新解析，
 		// 否则会一直 302 到旧文件（换片源后表现为"播错片"）。
@@ -407,14 +414,16 @@ func (a *App) generateFromTree(cfg *Config, localPath, prevPath string) (GenStat
 						continue
 					}
 					stat.Removed++
+					removedLocal = append(removedLocal, target)
 				}
 			}
 		}
 
 		// 兜底：本地所有"我们生成的"、但不在本次树里的 strm（换路径留下的）
-		if n := a.pruneStale(cfg, expected, trash); n > 0 {
-			stat.Removed += n
-			a.logf("[GEN] 清理不在本次目录树里的旧 strm %d 条 → %s", n, trash)
+		if list := a.pruneStale(cfg, expected, trash); len(list) > 0 {
+			stat.Removed += len(list)
+			removedLocal = append(removedLocal, list...)
+			a.logf("[GEN] 清理不在本次目录树里的旧 strm %d 条 → %s", len(list), trash)
 		}
 		a.keepRecentTrash()
 		// 清掉清理后留下的空目录（换网盘路径时会残留一大堆空壳文件夹）
@@ -427,8 +436,9 @@ func (a *App) generateFromTree(cfg *Config, localPath, prevPath string) (GenStat
 	// 只有新增/删除改变了条目结构才需要通知 Emby 刷库。
 	// 纯内容变化（换凭据/换对外地址等）不刷：Emby 扫库本来就不会对 strm 跑 ffprobe，
 	// 而播放时我们的反代每次都会重读本地 strm 换路径，不依赖 Emby 里存的旧地址。
-	if stat.Created+stat.Removed > 0 {
-		a.refreshEmby(cfg)
+	// 打开「只通知变化路径」时，只把 createdLocal / removedLocal 报给 Emby（见 emby.go）。
+	if len(createdLocal)+len(removedLocal) > 0 {
+		a.notifyEmbyChanges(cfg, createdLocal, removedLocal)
 	}
 	return stat, nil
 }
@@ -461,13 +471,13 @@ func pruneEmptyDirs(root string) int {
 // pruneStale 清理本地「我们生成的」但不在本次树里的 strm（移入回收站）。
 // 判定依据：内容以 <对外地址>/api/strm/ 开头（只有本程序会这么写），
 // 因此绝不会误动用户自己放进去的文件。
-func (a *App) pruneStale(cfg *Config, expected map[string]bool, trash string) int {
+func (a *App) pruneStale(cfg *Config, expected map[string]bool, trash string) []string {
 	base := strings.TrimRight(cfg.Strm.PublicBase, "/")
 	if base == "" || cfg.Strm.OutDir == "" {
-		return 0
+		return nil
 	}
 	prefix := base + "/api/strm/"
-	removed := 0
+	var removed []string
 	_ = filepath.WalkDir(cfg.Strm.OutDir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(strings.ToLower(p), ".strm") {
 			return nil
@@ -480,7 +490,7 @@ func (a *App) pruneStale(cfg *Config, expected map[string]bool, trash string) in
 			return nil
 		}
 		if a.trashFile(trash, cfg.Strm.OutDir, p) == nil {
-			removed++
+			removed = append(removed, p)
 		}
 		return nil
 	})

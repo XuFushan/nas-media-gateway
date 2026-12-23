@@ -236,7 +236,7 @@
       <li><b>设备状态</b>——CPU、内存、磁盘、网络、电池、网口的实时状态。</li>
       <li><b>影视管理</b>——把 115 网盘里的影视文件生成本地 <code>.strm</code> 索引，供 Emby / Jellyfin 扫描播放；播放时由网关带凭据取流并转发给播放器。</li>
     </ul>
-    <p>整个程序是一个 Go 静态二进制，容器镜像约 19&nbsp;MB，常驻内存约 20&nbsp;MB。</p>
+    <p>整个程序是一个 Go 静态二进制。实测容器镜像约 35&nbsp;MB，常驻内存约 45–58&nbsp;MiB（空闲约 44&nbsp;MiB，播放/批量解析路径时约 57&nbsp;MiB），空闲 CPU 低于 1%。</p>
 
     <!-- ============ 2 ============ -->
     <h2 id="s2">2. 快速开始</h2>
@@ -451,7 +451,7 @@
     <h4>三种生成方式（v2.0.0-alpha.43 起）</h4>
     <table>
       <tr><th>方式</th><th>怎么走</th><th>耗时 / 成本</th></tr>
-      <tr><td><b>手动生成</b></td><td>在网盘路径里导出「目录树 txt」→ 下载到本地 <code>tree/</code> → 删掉云端那份 → 按树生成/清理 strm</td><td>约 8–20 秒，4–6 次接口调用（与库大小无关）</td></tr>
+      <tr><td><b>手动生成</b></td><td>在网盘路径里导出「目录树 txt」→ 下载到本地 <code>tree/</code> → 删掉云端那份 → 按树生成/清理 strm</td><td>接口调用 4–6 次；耗时主要在本地写 strm（1 万条全量重建约 1.5–2 分钟，全部跳过约 40 秒）</td></tr>
       <tr><td><b>定时生成</b></td><td>同上，只是由定时器触发</td><td>同上</td></tr>
       <tr><td><b>实时监控</b></td><td>每 N 秒拉一次「115 最近操作」：<b>新增</b>直接写 strm（秒级）；<b>删除</b>因为 115 不给原目录，自动转一次全量目录树校准</td><td>每轮 1 次调用；删除校准 8–15 秒</td></tr>
     </table>
@@ -474,7 +474,7 @@
     <ul>
       <li><b>成功</b>＝本次新建或改写的 strm 数，<b>失败</b>＝写盘出错数，<b>跳过</b>＝内容没变、没动它，<b>移除</b>＝按新目录树清理掉的数量</li>
       <li>逐条 <code>[STRM]</code> 日志最多显示 200 条，避免首次全量刷屏；总数看汇总行</li>
-      <li>被移除的文件不直接删，而是进 <code>trash/&lt;时间戳&gt;/</code>，保留最近 3 轮</li>
+      <li>被移除的文件不直接删，而是进 <code>trash/&lt;时间戳&gt;/</code>（宿主机即配置目录旁的 <code>trash/</code>），保留最近 3 轮；大批量清理（首次全量重建、换网盘路径等）那一轮可能暂时占几十 MB，生成结束后可以手动删掉旧的时间戳目录，或等后面几轮生成自动轮转掉</li>
     </ul>
 
     <h4>空目录会自动清理</h4>
@@ -485,10 +485,10 @@
     </div>
 
     <h4>strm 里写的是什么地址</h4>
-    <pre><code>http://192.168.1.10:9527/api/strm/Cookie_2/电影/华语电影/流浪地球2 (2023)/The Wandering Earth 2 (2023) - 2160p.mkv</code></pre>
+    <pre><code>http://192.168.1.10:9527/api/strm/u1a2b3c4d5e6f/电影/华语电影/流浪地球2 (2023)/The Wandering Earth 2 (2023) - 2160p.mkv</code></pre>
     <ul>
       <li><b>中文、空格、括号全部原样保留</b>，不做百分号编码（播放器会自己编码后再请求）</li>
-      <li>URL 里带的是<b>凭据名 + 网盘路径</b>，不含 pickcode；播放时由网关把路径换算成 115 的文件 ID</li>
+      <li>URL 里带的是<b>账号稳定标识（由 115 账号 UID 推导，和凭据名无关）+ 网盘路径</b>，不含 pickcode；凭据改名、换 cookie 不影响旧 strm，旧版以凭据名开头的 strm 仍兼容；播放时由网关把路径换算成 115 的文件 ID</li>
       <li>极少数超长路径（URL &gt; 2000 字符）会自动改用 <code>/p/&lt;hash&gt;</code> 短链，效果一样</li>
     </ul>
     <div class="note warn">
@@ -641,6 +641,15 @@
     <p>填 Emby 地址和 API Key，点「刷新媒体库」让新生成的 strm 立即入库。
     <b>API Key</b> 是后续播放日志能显示设备名的关键（它提供的是只读权限）。</p>
     <p>配了多台服务器时，<b>反代只转发给第一台「已启用」的</b>，其余仅用于刷新媒体库。</p>
+
+    <h4>生成后刷新 Emby：只刷有变化的媒体库</h4>
+    <p>只要这次生成有新增或删除 strm，程序会按变化的 strm 路径找出<b>受影响的媒体库</b>，只对这些库调用和 Emby 网页端「扫描库文件」相同的接口（<code>POST /Items/{库ItemId}/Refresh</code>，<code>ReplaceAllMetadata=false</code> 只补缺失元数据），<b>其它媒体库完全不动</b>。纯内容变化（没有增删）不会触发任何刷新。</p>
+    <p>读不到媒体库列表、路径换算不出来或接口报错时，会自动回退到整库 <code>POST /Library/Refresh</code>（所有库扫一遍，实测 10 个库、1.1 万条 strm 时约 4 分钟），保证不漏。</p>
+    <div class="note">
+      <b>说明</b>
+      需要 API Key 能读 Emby 媒体库列表；<code>strm_prefix</code> 留空时按媒体库 <code>Locations</code> 自动推断挂载前缀（如 Emby 看到 <code>/mnt/strm</code>、网关保存目录是 <code>/strm</code>）。
+      它减少的是<b>扫描范围</b>：新条目的第一次媒体探测（客户端 PlaybackInfo → Emby ffprobe）不受影响。
+    </div>
 
     <h3 id="s44">4.4 播放反代</h3><h4>反代做两件事</h4>
     <ul>
@@ -1086,6 +1095,25 @@ systemctl status wol-keep.timer</code></pre>
       <li>网盘路径选错了——可能选到了没有视频的目录</li>
       <li>115 目录里的文件后缀不在支持列表内（支持 mkv/mp4/ts/m2ts/avi/mov/wmv/flv/webm/rmvb/rm/iso/m4v/mpg/mpeg）</li>
       <li>cookie 已失效，点「测试连接」会直接报错</li>
+    </ul>
+
+    <h3>本地目录/文件名里的冒号变成了下划线</h3>
+    <p>这是有意做的<b>文件名清洗</b>：Windows / SMB 不接受的半角字符 <code>\ / : * ? " &lt; &gt; |</code> 在本地路径里统一换成 <code>_</code>（避免 Windows 客户端或 SMB 共享打开时报错）。<b>只改本地名</b>，strm 里的 URL 仍是 115 上的原始名字。</p>
+    <ul>
+      <li>例：115 上 <code>海洋奇缘: 启航 (2026)</code>（半角冒号）→ 本地 <code>海洋奇缘_ 启航 (2026)</code></li>
+      <li>中文全角冒号 <code>：</code> 不在替换名单里，如 <code>疾速追杀：芭蕾杀姬</code> 原样保留</li>
+      <li>只影响新生成/改名后的路径；改名会让 Emby 里对应条目短暂变旧，等扫库结束即可</li>
+    </ul>
+
+    <h3>目录里出现 .nfo 文件，是不是本程序生成的</h3>
+    <p>不是。本程序<b>只写 .strm</b>，也只会清理自己生成的 .strm（进回收站）。<code>.nfo</code> 是 <b>Emby 保存元数据到媒体文件夹</b>时写出来的（装了神医助手时也可能走它的 NFO 保存优化），文件名跟随当时的 strm 名（比如旧变体 <code>X.mkv.strm</code> 会留下 <code>X.mkv.nfo</code>）。不想要可以在 Emby 的媒体库设置里关闭「保存元数据到媒体文件夹」。</p>
+    <p>另外本程序<b>只为视频和 ISO 生成 strm</b>（mkv/mp4/ts/m2ts/avi/mov/wmv/flv/webm/rmvb/rm/iso/m4v/mpg/mpeg），字幕、封面、nfo 等非视频文件不会生成 strm。</p>
+
+    <h3>只打开详情页、没点播放，日志里怎么就有了「路径解析成功」</h3>
+    <p>那不是播放，是 <b>Emby 的媒体探测</b>。有些客户端（如 Hills）打开影片详情页时会发一次 PlaybackInfo；如果该条目还没有缓存的媒体信息（例如刚扫完库、刚重新生成 strm 后的第一次访问），Emby 会现场跑一次 ffprobe 去读 strm 里的 URL。该请求的 UA 是 <code>Lavf/…</code>，网关照常解析路径并 302，于是日志里出现 <code>[PLAY] 路径解析成功</code> 和 <code>302｜…｜Lavf/…</code>。</p>
+    <ul>
+      <li>每个条目第一次访问时探测一次；之后 Emby 有了媒体信息缓存，再打开详情页就不探测了（文件再次变更除外）</li>
+      <li>真正开始播放会多一条 <code>[PLAY] 开始播放 …</code>（带客户端 UA 和设备名）</li>
     </ul>
 
     <h3>Emby 里能看到片但点了播不了</h3>

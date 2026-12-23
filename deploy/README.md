@@ -96,7 +96,7 @@ cd /path/to/gateway-go          # 仓库根目录
 docker build -f deploy/Dockerfile -t nasmanager:latest .
 ```
 
-首次会拉 `golang:1.24-alpine` 和 `alpine:3.20`，约 300 MB 下载量；构建完的镜像约 **11 MB**（scratch + 静态二进制）。
+首次会拉 `golang:1.24-alpine` 和 `alpine:3.20`，约 300 MB 下载量；构建完的镜像约 **35 MB**（scratch + 静态二进制 + CA 证书/时区）。
 拉取慢时可在构建时加 `--build-arg GOPROXY=https://goproxy.cn,direct`（Dockerfile 已默认用 goproxy.cn）。
 
 ### 方式 C：与 CI 完全一致

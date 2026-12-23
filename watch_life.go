@@ -369,6 +369,8 @@ func (a *App) incrementalSync(cfg *Config) (GenStat, error) {
 	ident := credIdent(cfg, cred)
 	trash := a.newTrashDir()
 	applied := 0
+	// 本次增量里真正新增/移除的本地 strm 路径，用来通知 Emby（只刷这些路径所在的目录）
+	var createdLocal, removedLocal []string
 	skipBrowse, skipOut, skipNonVideo := 0, 0, 0
 
 	for i := len(events) - 1; i >= 0; i-- { // 从旧到新处理
@@ -406,6 +408,7 @@ func (a *App) incrementalSync(cfg *Config) (GenStat, error) {
 			}
 			stat.Removed++
 			applied++
+			removedLocal = append(removedLocal, target)
 		case isAddType(ev.Type) || isMoveType(ev.Type): // 新增 / 改名 / 移动
 			if !isVideo {
 				skipNonVideo++
@@ -420,14 +423,19 @@ func (a *App) incrementalSync(cfg *Config) (GenStat, error) {
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 				continue
 			}
+			isNew := false
 			if _, err := os.Stat(target); err == nil {
 				stat.Changed++
 			} else {
 				stat.Created++
+				isNew = true
 			}
 			if err := os.WriteFile(target, []byte(content+"\n"), 0o644); err != nil {
 				a.logf("[ERR] 增量写入失败 %s｜%v", target, err)
 				continue
+			}
+			if isNew {
+				createdLocal = append(createdLocal, target)
 			}
 			stat.Files++
 			applied++
@@ -438,7 +446,7 @@ func (a *App) incrementalSync(cfg *Config) (GenStat, error) {
 	if applied > 0 {
 		a.savePathIndex()
 		a.keepRecentTrash()
-		a.refreshEmby(cfg)
+		a.notifyEmbyChanges(cfg, createdLocal, removedLocal)
 	}
 	a.saveWatermark(lifeWatermark{ID: atoi64(events[0].ID), Time: events[0].UpdateTime})
 	a.logf("[WATCH] 增量完成｜监控路径：%s｜耗时：%d ms｜成功：%d｜失败：%d｜跳过：%d｜移除：%d｜事件：%d｜跳过明细：浏览 %d/非视频 %d/目录外 %d",

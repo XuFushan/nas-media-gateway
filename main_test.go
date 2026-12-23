@@ -156,8 +156,8 @@ func TestPruneRespectsOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if removed != 2 {
-		t.Errorf("应当删除 2 个（mine + orphan），实际 %d", removed)
+	if len(removed) != 2 {
+		t.Errorf("应当删除 2 个（mine + orphan），实际 %d", len(removed))
 	}
 	if _, err := os.Stat(theirs); err != nil {
 		t.Error("别的任务的文件被误删了")

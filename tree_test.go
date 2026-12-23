@@ -338,8 +338,8 @@ func TestPruneStaleOnlyOurs(t *testing.T) {
 	_ = os.WriteFile(foreign, []byte("http://别人的地址/x.mkv\n"), 0o644)
 
 	n := app.pruneStale(cfg, map[string]bool{}, "")
-	if n != 1 {
-		t.Fatalf("应该清掉 1 个旧 strm，实际 %d", n)
+	if len(n) != 1 {
+		t.Fatalf("应该清掉 1 个旧 strm，实际 %d", len(n))
 	}
 	if _, err := os.Stat(ours); !os.IsNotExist(err) {
 		t.Errorf("我们生成的旧 strm 应该被删")

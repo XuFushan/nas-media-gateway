@@ -132,6 +132,8 @@ func (a *App) generate() (GenStat, error) {
 	// 路径模式：strm 里写 /p/<hash>，不写字面 pickcode（播放时再解析）
 	pathMode := strings.EqualFold(cfg.Strm.PlayMode, "path")
 	pathIdxChanged := false
+	// 本次真正新增/移除的本地 strm 路径，生成完用来通知 Emby（只刷这些路径所在的目录）
+	var createdLocal, removedLocal []string
 	for i, p := range paths {
 		if !videoExt[strings.ToLower(filepath.Ext(p))] {
 			continue
@@ -193,13 +195,17 @@ func (a *App) generate() (GenStat, error) {
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			continue
 		}
+		isNew := false
 		if _, err := os.Stat(target); err == nil {
 			stat.Changed++
 		} else {
 			stat.Created++
+			isNew = true
 		}
 		if err := os.WriteFile(target, []byte(content+"\n"), 0o644); err != nil {
 			a.logf("[ERR] strm 写入失败 %s｜%v", target, err)
+		} else if isNew {
+			createdLocal = append(createdLocal, target)
 		}
 		stat.Files++
 	}
@@ -222,7 +228,8 @@ func (a *App) generate() (GenStat, error) {
 	if cfg.Strm.Prune {
 		a.setProgress("清理失效 strm…")
 		removed, _ := pruneStrm(cfg.Strm.OutDir, alive, snapshot, oowner)
-		stat.Removed = removed
+		stat.Removed = len(removed)
+		removedLocal = append(removedLocal, removed...)
 	}
 	a.saveIndex(idx)
 	if pathIdxChanged {
@@ -231,8 +238,9 @@ func (a *App) generate() (GenStat, error) {
 
 	// 只有新增/删除改变了条目结构才通知媒体服务器；纯内容变化不刷库
 	// （扫库不会探测 strm，播放路径由反代按本地 strm 实时改写）。
-	if stat.Created+stat.Removed > 0 {
-		a.refreshEmby(cfg)
+	// 打开「只通知变化路径」时，只把 createdLocal / removedLocal 报给 Emby（见 emby.go）。
+	if len(createdLocal)+len(removedLocal) > 0 {
+		a.notifyEmbyChanges(cfg, createdLocal, removedLocal)
 	}
 	return stat, nil
 }
@@ -278,8 +286,8 @@ func (a *App) walkAll(cli *C115, root string) ([]string, []Item, error) {
 	return paths, items, nil
 }
 
-func pruneStrm(root string, alive map[string]bool, owners map[string]string, owner string) (int, error) {
-	removed := 0
+func pruneStrm(root string, alive map[string]bool, owners map[string]string, owner string) ([]string, error) {
+	var removed []string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -299,7 +307,7 @@ func pruneStrm(root string, alive map[string]bool, owners map[string]string, own
 			return nil
 		}
 		if os.Remove(p) == nil {
-			removed++
+			removed = append(removed, p)
 		}
 		return nil
 	})

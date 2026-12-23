@@ -427,26 +427,270 @@ type proxyItem struct {
 func (a *App) refreshEmby(cfg *Config) {
 	ok := 0
 	for _, s := range cfg.Emby.Servers {
-		if !s.Enabled {
+		if !s.Enabled || strings.TrimSpace(s.APIKey) == "" || embyUpstreamBase(s) == "" {
 			continue
 		}
-		base := embyUpstreamBase(s)
-		if base == "" || s.APIKey == "" {
-			continue
-		}
-		req, _ := http.NewRequest("POST", base+"/emby/Library/Refresh", nil)
-		req.Header.Set("X-Emby-Token", s.APIKey)
-		resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
-		if err != nil {
+		if err := embyFullRefresh(s); err != nil {
 			a.logf("[ERR] Emby 刷新失败 %s｜%v", s.Name, err)
 			continue
 		}
-		resp.Body.Close()
 		ok++
 	}
 	if ok > 0 {
 		a.logf("[SVC] 已触发 %d 台 Emby 刷新媒体库", ok)
 	}
+}
+
+// embyFullRefresh 对一台 Emby 发整库刷新（POST /emby/Library/Refresh）。
+// 只要 HTTP 状态码非 2xx 就算失败；旧代码不看状态码，401/500 也会记「已触发」。
+func embyFullRefresh(s EmbyServer) error {
+	base := embyUpstreamBase(s)
+	if base == "" || strings.TrimSpace(s.APIKey) == "" {
+		return fmt.Errorf("未配置地址或 API Key")
+	}
+	req, _ := http.NewRequest("POST", base+"/emby/Library/Refresh", nil)
+	req.Header.Set("X-Emby-Token", s.APIKey)
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------- 变化路径通知（只刷有变化的目录）
+
+type embyLibraryInfo struct {
+	Name      string
+	ItemID    string
+	Locations []string
+}
+
+// notifyEmbyChanges 生成/增量同步后通知 Emby：按这次真正新增/删除的 strm 路径
+// 找出受影响的媒体库，只对这些库调网页端「扫描库文件」同一个接口
+// （POST /Items/{库ItemId}/Refresh?Recursive=true...），其它媒体库不动。
+// 读不到媒体库、换算不出 Emby 路径、接口报错 → 自动回退整库刷新，保证不漏。
+//
+// 说明：先试过 Emby 的 POST /Library/Media/Updated（上报变化路径）——实测 Emby 4.9.3.0
+// 只回 204、既不建条目也不移除条目（和官方论坛反馈一致），所以改用按库 Refresh。
+func (a *App) notifyEmbyChanges(cfg *Config, created, removed []string) {
+	if len(created)+len(removed) == 0 {
+		return
+	}
+	okServers, fallback := 0, 0
+	var names []string
+	for _, s := range cfg.Emby.Servers {
+		if !s.Enabled || strings.TrimSpace(s.APIKey) == "" {
+			continue
+		}
+		base := embyUpstreamBase(s)
+		if base == "" {
+			continue
+		}
+		affected, err := a.notifyEmbyServerPath(cfg, s, base, created, removed)
+		if err == nil {
+			if len(affected) > 0 {
+				okServers++
+				names = append(names, affected...)
+			}
+			continue
+		}
+		a.logf("[WARN] Emby 媒体库刷新失败，回退全库刷新 %s｜%v", s.Name, err)
+		if ferr := embyFullRefresh(s); ferr != nil {
+			a.logf("[ERR] Emby 刷新失败 %s｜%v", s.Name, ferr)
+		} else {
+			fallback++
+		}
+	}
+	if okServers > 0 {
+		a.logf("[SVC] 已通知 Emby 刷新变化的媒体库（%d 台）：%s｜新增 %d｜移除 %d", okServers, strings.Join(names, "、"), len(created), len(removed))
+	}
+	if fallback > 0 {
+		a.logf("[SVC] 已触发 %d 台 Emby 刷新媒体库（回退全库）", fallback)
+	}
+}
+
+// notifyEmbyServerPath 计算受影响媒体库并逐个刷新（只刷有变化的库）。
+// 返回实际触发了刷新的库名；affected 为空且 err=nil 表示变化路径不在任何媒体库下（无需动作）；
+// err!=nil 由调用方回退整库刷新。
+func (a *App) notifyEmbyServerPath(cfg *Config, srv EmbyServer, base string, created, removed []string) (affected []string, err error) {
+	libs, err := embyFetchLibraries(base, srv.APIKey)
+	if err != nil {
+		return nil, fmt.Errorf("读取媒体库失败: %w", err)
+	}
+	if len(libs) == 0 {
+		return nil, fmt.Errorf("媒体库列表为空")
+	}
+	prefix := embyOutDirPrefix(cfg, srv, libs)
+	if prefix == "" {
+		return nil, fmt.Errorf("无法确定 strm 目录在 Emby 的挂载前缀")
+	}
+	hits, unmapped := embyAffectedLibraries(cfg, libs, prefix, created, removed)
+	if unmapped > 0 {
+		return nil, fmt.Errorf("%d 条变化路径无法换算成 Emby 路径", unmapped)
+	}
+	if len(hits) == 0 {
+		return nil, nil
+	}
+	for _, l := range hits {
+		if strings.TrimSpace(l.ItemID) == "" {
+			return affected, fmt.Errorf("媒体库 %s 缺少 ItemId", l.Name)
+		}
+		if err := embyRefreshLibrary(base, srv.APIKey, l.ItemID); err != nil {
+			return affected, fmt.Errorf("刷新媒体库 %s 失败: %w", l.Name, err)
+		}
+		affected = append(affected, l.Name)
+	}
+	return affected, nil
+}
+
+// embyRefreshLibrary 让 Emby 只扫描一个媒体库：与网页端「扫描库文件」同一个调用
+// （POST /Items/{库的 ItemId}/Refresh?Recursive=true&MetadataRefreshMode=Default&...）。
+// ReplaceAllMetadata/ReplaceAllImages=false：只补齐缺失的元数据，不重刮已有条目。
+func embyRefreshLibrary(base, apiKey, libID string) error {
+	q := url.Values{}
+	q.Set("Recursive", "true")
+	q.Set("MetadataRefreshMode", "Default")
+	q.Set("ImageRefreshMode", "Default")
+	q.Set("ReplaceAllMetadata", "false")
+	q.Set("ReplaceAllImages", "false")
+	u := strings.TrimRight(base, "/") + "/emby/Items/" + libID + "/Refresh?" + q.Encode()
+	req, _ := http.NewRequest("POST", u, nil)
+	req.Header.Set("X-Emby-Token", apiKey)
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// embyFetchLibraries 读 Emby 的媒体库列表（Name / ItemId / Locations）。
+// Locations 是 Emby 容器内看到的路径，例如 /mnt/strm/电影/华语电影。
+func embyFetchLibraries(base, apiKey string) ([]embyLibraryInfo, error) {
+	u := strings.TrimRight(base, "/") + "/emby/Library/VirtualFolders"
+	req, _ := http.NewRequest("GET", u, nil)
+	req.Header.Set("X-Emby-Token", apiKey)
+	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	var raw []struct {
+		Name      string   `json:"Name"`
+		ItemID    string   `json:"ItemId"`
+		Locations []string `json:"Locations"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&raw); err != nil {
+		return nil, err
+	}
+	out := make([]embyLibraryInfo, 0, len(raw))
+	for _, r := range raw {
+		out = append(out, embyLibraryInfo{Name: r.Name, ItemID: r.ItemID, Locations: r.Locations})
+	}
+	return out, nil
+}
+
+// embyOutDirPrefix 求「网关本地 OutDir」在 Emby 眼里对应的路径前缀。
+// 服务器显式配置了 strm_prefix 就直接用；否则从媒体库 Locations 反推：
+// Emby 库路径 /mnt/strm/电影/华语电影、本地 OutDir/电影/华语电影 → 前缀 /mnt/strm。
+func embyOutDirPrefix(cfg *Config, srv EmbyServer, libs []embyLibraryInfo) string {
+	if p := strings.TrimRight(strings.TrimSpace(srv.StrmPrefix), "/"); p != "" {
+		return p
+	}
+	outDir := strings.TrimRight(strings.TrimSpace(cfg.Strm.OutDir), "/")
+	if outDir == "" {
+		return ""
+	}
+	best := ""
+	for _, l := range libs {
+		for _, raw := range l.Locations {
+			loc := strings.TrimRight(strings.TrimSpace(raw), "/")
+			if loc == "" {
+				continue
+			}
+			for i := 0; i <= len(loc); i++ {
+				if i < len(loc) && loc[i] != '/' {
+					continue
+				}
+				prefix := loc[:i]
+				rest := strings.TrimPrefix(strings.TrimPrefix(loc, prefix), "/")
+				if rest == "" {
+					continue
+				}
+				local := filepath.Join(outDir, filepath.FromSlash(rest))
+				if st, err := os.Stat(local); err == nil && st.IsDir() {
+					if best == "" || len(prefix) < len(best) {
+						best = prefix
+					}
+					break
+				}
+			}
+		}
+	}
+	return best
+}
+
+// embyAffectedLibraries 把本地新增/删除的 strm 路径换算成 Emby 侧路径，
+// 找出 Locations 覆盖这些路径的媒体库（去重、保持库列表顺序）。
+// 不在任何媒体库下的路径忽略；本地路径换算不成 Emby 路径的计入 unmapped
+//（调用方应回退整库刷新，免得漏）。
+func embyAffectedLibraries(cfg *Config, libs []embyLibraryInfo, prefix string, created, removed []string) (affected []embyLibraryInfo, unmapped int) {
+	outDir := strings.TrimRight(strings.TrimSpace(cfg.Strm.OutDir), "/")
+	pref := strings.TrimRight(prefix, "/")
+	seen := map[string]bool{}
+	add := func(local string) {
+		rel, err := filepath.Rel(outDir, local)
+		rel = filepath.ToSlash(rel)
+		if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+			unmapped++
+			return
+		}
+		ep := pref + "/" + rel
+		for _, l := range libs {
+			id := l.ItemID
+			if id == "" {
+				id = "name:" + l.Name
+			}
+			if seen[id] || !embyLibraryCovers(l, ep) {
+				continue
+			}
+			seen[id] = true
+			affected = append(affected, l)
+		}
+	}
+	for _, p := range created {
+		add(p)
+	}
+	for _, p := range removed {
+		add(p)
+	}
+	return affected, unmapped
+}
+
+// embyLibraryCovers 判断一个 Emby 侧路径是否落在该媒体库的 Locations 之下。
+func embyLibraryCovers(l embyLibraryInfo, ep string) bool {
+	for _, raw := range l.Locations {
+		loc := strings.TrimRight(strings.TrimSpace(raw), "/")
+		if loc == "" {
+			continue
+		}
+		if ep == loc || strings.HasPrefix(ep, loc+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 var rePlaybackInfo = regexp.MustCompile(`(?i)^(?:/emby)?/Items/([0-9A-Za-z]+)/PlaybackInfo$`)
